@@ -82,8 +82,8 @@ function DetailPane({detail,actor,onUpdate,inline=false}:{detail:Detail;actor:st
       <section><h3>需求说明</h3><p className="long-copy">{t.fields.description}</p></section>
       <section className="acceptance"><h3><Check size={17}/> 验收标准</h3><p className="long-copy">{t.fields.acceptance}</p></section>
       {canChange&&(!editMode?<button className="secondary" onClick={()=>setEditMode(true)}>更新工单</button>:<form onSubmit={submit} className="update-form">
-        <label>状态<select name="status" defaultValue={t.status}>{statuses.map(s=><option key={s} value={s}>{statusName[s]}</option>)}</select></label>
-        {role==="lead"&&<><label>优先级<select name="priority" defaultValue={t.fields.priority}>{priorities.map(p=><option key={p}>{p}</option>)}</select></label><label>指派给<input name="assignee" defaultValue={t.assignee} placeholder="飞书 Open ID，留空取消" /></label></>}
+        <label>状态<select aria-label="状态" name="status" defaultValue={t.status}>{statuses.map(s=><option key={s} value={s}>{statusName[s]}</option>)}</select></label>
+        {role==="lead"&&<><label>优先级<select aria-label="优先级" name="priority" defaultValue={t.fields.priority}>{priorities.map(p=><option key={p}>{p}</option>)}</select></label><label>指派给<input name="assignee" defaultValue={t.assignee} placeholder="飞书 Open ID，留空取消" /></label></>}
         {error&&<p role="alert">{error}</p>}
         <div className="form-actions"><button className="primary" disabled={busy}>保存变更</button><button type="button" className="secondary" onClick={()=>setEditMode(false)}>取消</button></div>
       </form>)}
@@ -112,7 +112,7 @@ function DraftForm({d,projects,project,onSave,onConfirm,isNew,busy}:{d:DraftInfo
         {isNew&&<label>所属项目<select name="project" defaultValue={project} required>{projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>}
         <label>工单标题<input name="title" defaultValue={val.title} placeholder="例如：修复导出失去响应" maxLength={160}/></label>
         <label>需求说明<textarea rows={4} name="description" defaultValue={val.description} maxLength={6000} placeholder="遇到了什么？希望发生什么？"/></label>
-        <div className="form-grid"><label>优先级<select name="priority" defaultValue={val.priority}><option value="">待定</option>{priorities.map(p=><option key={p}>{p}</option>)}</select></label><div><label>截止日期<input name="due" type="date" defaultValue={val.due==="不限"?"":val.due} /></label><label className="check"><input name="noDue" type="checkbox" defaultChecked={val.due==="不限"}/> 明确不限</label></div></div>
+        <div className="form-grid"><label>优先级<select aria-label="优先级" name="priority" defaultValue={val.priority}><option value="">待定</option>{priorities.map(p=><option key={p}>{p}</option>)}</select></label><div><label>截止日期<input name="due" type="date" defaultValue={val.due==="不限"?"":val.due} /></label><label className="check"><input name="noDue" type="checkbox" defaultChecked={val.due==="不限"}/> 明确不限</label></div></div>
         <label>验收标准<textarea rows={3} name="acceptance" defaultValue={val.acceptance} maxLength={4000} placeholder="怎样确认任务真的完成了？"/></label>
         <div className="form-actions"><button className="primary" disabled={busy}>{busy?"保存中…":isNew?"保存并预览":"保存草稿"}</button>{!isNew&&!missing.length&&<button type="button" className="secondary" onClick={()=>{setOpenEditor(false);setDirty(false);}}>取消编辑</button>}</div>
       </form>:<div>
