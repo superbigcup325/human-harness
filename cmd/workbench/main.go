@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"team-workbench-bot/internal/core"
+	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/intake"
+	"team-workbench-bot/internal/model"
+	"team-workbench-bot/internal/web"
+)
+
+type Config struct {
+	Listen    string `json:"listen"`
+	Database  string `json:"database"`
+	PublicURL string `json:"public_url"`
+	Tenant    string `json:"tenant"`
+	Feishu    struct {
+		AppID         string `json:"app_id"`
+		BotOpenID     string `json:"bot_open_id"`
+		ReactionEmoji string `json:"reaction_emoji"`
+		EnableBot     bool   `json:"enable_bot"`
+	} `json:"feishu"`
+	Claude struct {
+		Base   string   `json:"base"`
+		Model  string   `json:"model"`
+		Redact []string `json:"redact"`
+	} `json:"claude"`
+	Projects []core.Project `json:"projects"`
+}
+type oauth struct{ client *feishu.Client }
+
+func (o oauth) AuthorizeURL(s, c string) (string, error) { return o.client.AuthorizeURL(s, c) }
+func (o oauth) Exchange(ctx context.Context, c, v string) (web.Identity, error) {
+	u, e := o.client.Exchange(ctx, c, v)
+	return web.Identity{Actor: u.OpenID, Tenant: u.TenantKey}, e
+}
+func secret(name string) string {
+	if x := os.Getenv(name); x != "" {
+		return x
+	}
+	if p := os.Getenv(name + "_FILE"); p != "" {
+		b, e := os.ReadFile(p)
+		if e == nil {
+			return strings.TrimSpace(string(b))
+		}
+	}
+	return ""
+}
+func env(name, defaultValue string) string {
+	if x := os.Getenv(name); x != "" {
+		return x
+	}
+	return defaultValue
+}
+func load(path string) (Config, error) {
+	var c Config
+	f, e := os.Open(path)
+	if e != nil {
+		return c, e
+	}
+	defer f.Close()
+	d := json.NewDecoder(io.LimitReader(f, 1<<20))
+	d.DisallowUnknownFields()
+	if e = d.Decode(&c); e != nil {
+		return c, e
+	}
+	var x any
+	if e = d.Decode(&x); e != io.EOF {
+		return c, errors.New("配置文件只能有一个 JSON 对象")
+	}
+	u, e := url.Parse(c.PublicURL)
+	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return c, errors.New("public_url 必须是 HTTPS 站点根地址")
+	}
+	if c.Tenant == "" || c.Feishu.AppID == "" || c.Feishu.EnableBot && c.Feishu.BotOpenID == "" || len(c.Projects) == 0 {
+		return c, errors.New("缺少飞书租户、应用、Bot 身份或项目配置")
+	}
+	for _, p := range c.Projects {
+		if ok, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,48}$`, p.ID); !ok {
+			return c, fmt.Errorf("项目 ID 格式不合法：%q", p.ID)
+		}
+	}
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.Database == "" {
+		c.Database = "workbench.db"
+	}
+	if c.Claude.Base == "" {
+		c.Claude.Base = "https://api.anthropic.com"
+	}
+	return c, nil
+}
+func run(ctx context.Context) error {
+	c, e := load(env("WORKBENCH_CONFIG", "config.json"))
+	if e != nil {
+		return e
+	}
+	key := secret("WORKBENCH_SESSION_KEY")
+	appSecret := secret("FEISHU_APP_SECRET")
+	if len(key) < 32 || appSecret == "" {
+		return errors.New("须配置 WORKBENCH_SESSION_KEY（至少 32 字符）和 FEISHU_APP_SECRET")
+	}
+	client, e := feishu.New(feishu.Config{AppID: c.Feishu.AppID, AppSecret: appSecret, TenantKey: c.Tenant, BotOpenID: c.Feishu.BotOpenID, RedirectURI: strings.TrimRight(c.PublicURL, "/") + "/oauth/callback"})
+	if e != nil {
+		return e
+	}
+	service, e := core.Open(c.Database, c.Projects, client.IsChatMember)
+	if e != nil {
+		return e
+	}
+	defer service.DB.Close()
+	var extractor model.Adapter
+	if token := secret("ANTHROPIC_API_KEY"); token != "" && c.Claude.Model != "" {
+		var extra []*regexp.Regexp
+		for _, pattern := range c.Claude.Redact {
+			x, e := regexp.Compile(pattern)
+			if e != nil {
+				return errors.New("脱敏规则不是有效正则表达式")
+			}
+			extra = append(extra, x)
+		}
+		extractor = model.Claude{Base: c.Claude.Base, Model: c.Claude.Model, Token: token, Extra: extra}
+	}
+	h := (&web.App{Core: service, OAuth: oauth{client}, Tenant: c.Tenant, Secret: []byte(key), SecureCookie: true}).Handler()
+	server := http.Server{Addr: c.Listen, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
+	errc := make(chan error, 2)
+	go func() { slog.Info("http_listening", "address", c.Listen); errc <- server.ListenAndServe() }()
+	if c.Feishu.EnableBot {
+		bot := &intake.Bot{Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
+		go func() {
+			errc <- client.Run(ctx, feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card})
+		}()
+	}
+	select {
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	case e = <-errc:
+		if errors.Is(e, http.ErrServerClosed) || errors.Is(e, context.Canceled) {
+			return nil
+		}
+		return e
+	}
+}
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if e := run(ctx); e != nil {
+		slog.Error("workbench_stopped", "error", e.Error())
+		os.Exit(1)
+	}
+}

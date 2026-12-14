@@ -1,0 +1,32 @@
+# 团队工作台 Bot
+
+团队可以通过飞书 Bot 草拟工单，也可以登录网页手动建单。两条路共用同一套项目权限、查重、确认和审计。源码公开，限非商业使用，见 [PolyForm Noncommercial 1.0.0](LICENSE)。
+
+## 首版怎么用
+
+- Bot 默认只处理项目群中 @Bot、`/ticket 内容`、指定表情，以及私聊。在项目配置里设置 `listen_all: true` 才识别未提及 Bot 的普通群消息，并需相应的飞书权限。未加入且未绑定的群不会被取作项目上下文。表情只接受用户自己的原始消息；群里没有 Bot，不影响网页手动建单。
+- 指定项目可在私聊发 `/ticket 项目标识 内容`。有多个项目时，Bot 会列出可用标识。补充时请回复自己原来的消息；也可打开草稿链接编辑。
+- 缺优先级或日期时会追问：优先级为 P0–P3，日期填 YYYY-MM-DD 或主动填「不限」。描述和可核验的验收标准也要齐全。
+- 先看草稿，再确认新建或追加。改过草稿后旧卡片不能确认新内容；重复提交同一确认只返回同一个工单编号。查重只看同项目未完成工单，用本地字符二元组相似度提示三条候选；它不替人判断，更不会自动追加。
+- 项目可选独立名单（`membership: "list"`）或群成员模式（`"chat"`）。群成员模式实时检查飞书成员身份，退群后失去从群取得的权限；单独授权的成员或负责人仍保留权限。飞书登录通过不等于有项目权限。
+- 负责人能改派和修改优先级；负责人及被指派人可改状态。三种状态：待处理、进行中、完成。人选按飞书 Open ID 指定。
+- `no_external_model: true` 的项目不调用 Claude，可在网页手动处理。其他项目发送给模型的内容先脱敏；模型只提取草稿，不访问数据库、不决定权限。默认规则覆盖邮箱、常见手机号和密钥格式；自定义规则放在配置里，不应该把脱敏视为不会漏检的保证。
+
+## 本地启动
+
+1. 复制 `config.example.json` 为 `config.json`，配置项目、租户、飞书应用及真实 HTTPS `public_url`。网页登录与 Bot 使用同一飞书应用。飞书网页应用的回调地址设为 `https://你的域名/oauth/callback`，域名前接 HTTPS 反代，转发到本机 8080。
+2. 复制 `.env.example` 为 `.env`。注入 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`，按需注入 `ANTHROPIC_API_KEY` 并填写 Claude 模型。进程也支持相同名称加 `_FILE` 读取密钥文件。不要将真配置或密钥提交。
+3. 如需要 Bot，在飞书开放平台开启机器人及长连接订阅。启用接收消息、接收表情添加、卡片回调；按使用方式开放发送消息、读取指定消息、查询群成员权限。首版不要求开启所有群消息权限；只有计划使用全群开关时才打开相应权限。将应用发布到测试租户，把 Bot 加到明确绑定的项目群。
+4. `docker compose up --build -d`；`curl -f http://127.0.0.1:8080/healthz` 检查 SQLite 可访问。数据默认放 Compose 卷。没绑域名和真实飞书应用时，只能测试本地逻辑，不能宣称飞书验收通过。
+
+本地 Go（1.25+）可以运行 `go test ./...`，不需要生产账号。上线前至少在测试租户覆盖登录、群 @、私聊、表情、重复点击、跨项目访问、退群撤权和重启后的持久化。
+
+## 架构与参考
+
+- `internal/core`：工单、草稿、项目权限、查重、事务与审计。MVP 使用 SQLite，项目名单和群绑定从配置加载；不要把多实例共享 SQLite 当作已支持。
+- `internal/feishu`：飞书长连接、API、身份登录适配。依据[飞书官方长连接](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)与[第三方网页登录](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN)，复用[官方 Go SDK](https://github.com/larksuite/oapi-sdk-go)。
+- `internal/intake`：Bot 触发策略与确认卡片。Claude 适配参考 [官方 structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)，换模型实现需遵守同一草稿接口。模型不参与授权。
+- `internal/web`：服务端渲染的列表、详情和手动建单，无单独的前端构建链。工单字段和项目界面的组织参考[开源项目 Plane](https://github.com/makeplane/plane)，没有复制其代码。
+- PostgreSQL / Telegram、自动派单、催办、群内管理权限、用户对话保留策略、独立角色管理页不在此首版。项目和权限配置的变更需由管理员通过受版本控制的部署配置管理。工单变更写入应用审计表，普通成员没有修改入口。
+
+第三方依赖各自沿用上游许可证。商业授权不随本仓许可证授予。

@@ -1,0 +1,254 @@
+package intake
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+
+	"team-workbench-bot/internal/core"
+	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/model"
+)
+
+type Messenger interface {
+	SendText(context.Context, string, string) error
+	SendCard(context.Context, string, feishu.Card) error
+	GetMessage(context.Context, string) (feishu.Message, error)
+}
+type Bot struct {
+	Core                                     *core.Service
+	IM                                       Messenger
+	Model                                    model.Adapter
+	Tenant, OpenID, PublicURL, ReactionEmoji string
+	// MVP has one worker. Serialize drafts and keep side effects out of model code.
+	mu sync.Mutex
+}
+
+func (b *Bot) trusted(tenant, actor string) bool {
+	return b.Tenant != "" && tenant == b.Tenant && actor != "" && actor != b.OpenID
+}
+func (b *Bot) projectForChat(chat string) (core.Project, bool) {
+	for _, p := range b.Core.Projects {
+		if p.ChatID != "" && p.ChatID == chat {
+			return p, true
+		}
+	}
+	return core.Project{}, false
+}
+func contains(xs []string, a string) bool {
+	for _, x := range xs {
+		if a == x {
+			return true
+		}
+	}
+	return false
+}
+func (b *Bot) webURL(project string) string {
+	return strings.TrimRight(b.PublicURL, "/") + "/new?project=" + project
+}
+func (b *Bot) Message(ctx context.Context, m feishu.Message) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.message(ctx, m, false)
+}
+func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error {
+	if !b.trusted(m.TenantKey, m.SenderOpenID) || m.EventID == "" || m.MessageID == "" || m.ChatID == "" || m.Text == "" {
+		return nil
+	}
+	text := strings.TrimSpace(m.Text)
+	cmd := strings.HasPrefix(text, "/ticket ")
+	var p core.Project
+	var ok bool
+	var draft core.Draft
+	if m.ReplyToID != "" {
+		if x, e := b.Core.Linked(ctx, m.ChatID, m.SenderOpenID, m.ReplyToID); e == nil && x.TicketID == 0 {
+			draft = x
+		}
+	}
+	if draft.ID == "" && m.RootID != "" {
+		if x, e := b.Core.Linked(ctx, m.ChatID, m.SenderOpenID, m.RootID); e == nil && x.TicketID == 0 {
+			draft = x
+		}
+	}
+	if m.ChatType == "group" {
+		p, ok = b.projectForChat(m.ChatID)
+		if !ok || (!forced && !cmd && !contains(m.MentionOpenIDs, b.OpenID) && !p.ListenAll && draft.ID == "") {
+			return nil
+		}
+		if cmd {
+			text = strings.TrimSpace(strings.TrimPrefix(text, "/ticket "))
+		}
+	} else if m.ChatType == "p2p" {
+		if draft.ID != "" {
+			p, ok = b.Core.Projects[draft.ProjectID]
+		} else if cmd {
+			rest := strings.TrimSpace(strings.TrimPrefix(text, "/ticket "))
+			code, tail, _ := strings.Cut(rest, " ")
+			p, ok = b.Core.Projects[code]
+			text = tail
+		} else {
+			vis := b.Core.Visible(ctx, m.SenderOpenID)
+			if len(vis) == 1 {
+				p, ok = vis[0], true
+			}
+		}
+		if !ok {
+			ids := []string{}
+			for _, q := range b.Core.Visible(ctx, m.SenderOpenID) {
+				ids = append(ids, q.ID)
+			}
+			if len(ids) == 0 {
+				return b.IM.SendText(ctx, m.ChatID, "你暂时没有可建单的项目。")
+			}
+			return b.IM.SendText(ctx, m.ChatID, "请指定项目并带上原需求：/ticket 项目标识 内容\n可用项目："+strings.Join(ids, "、"))
+		}
+	} else {
+		return nil
+	}
+	if !ok || (draft.ID != "" && draft.ProjectID != p.ID) {
+		return nil
+	}
+	if _, e := b.Core.Role(ctx, p.ID, m.SenderOpenID); e != nil {
+		return nil
+	}
+	if p.NoExternalModel || b.Model == nil {
+		if forced || cmd || contains(m.MentionOpenIDs, b.OpenID) || m.ChatType == "p2p" || draft.ID != "" {
+			return b.IM.SendText(ctx, m.ChatID, "这个项目不把需求发给云模型，请在网页手动建单："+b.webURL(p.ID))
+		}
+		return nil
+	}
+	if model.Suspicious(text) {
+		if e := b.Core.AuditIntake(ctx, m.EventID, m.SenderOpenID, p.ID); e != nil {
+			return e
+		}
+		if forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID) {
+			return b.IM.SendText(ctx, m.ChatID, "这条消息未自动处理。可以在网页手动建单："+b.webURL(p.ID))
+		}
+		return nil
+	}
+	result, e := b.Model.Extract(ctx, text, draft.Fields)
+	if e != nil {
+		if forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID) || draft.ID != "" {
+			return b.IM.SendText(ctx, m.ChatID, "没能解析这条需求，请稍后重试或到网页手动建单："+b.webURL(p.ID))
+		}
+		return nil
+	}
+	if !result.IsRequest {
+		return nil
+	}
+	if draft.ID == "" {
+		draft, e = b.Core.Begin(ctx, m.SenderOpenID, p.ID, core.Source{Platform: "feishu", ChatID: m.ChatID, MessageID: m.MessageID}, result.Fields, m.EventID)
+	} else {
+		draft, e = b.Core.Edit(ctx, draft.ID, m.SenderOpenID, result.Fields)
+	}
+	if e != nil {
+		return e
+	}
+	if draft.TicketID > 0 {
+		return nil
+	}
+	if e = b.Core.Link(ctx, m.ChatID, m.SenderOpenID, m.MessageID, draft.ID); e != nil {
+		return e
+	}
+	if missing := draft.Fields.Missing(); len(missing) > 0 {
+		return b.IM.SendText(ctx, m.ChatID, "还缺："+strings.Join(missing, "、")+"。请直接回复你刚才的那条消息补充；也可在网页打开草稿："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+draft.ID)
+	}
+	matches, e := b.Core.Suggest(ctx, draft)
+	if e != nil {
+		return e
+	}
+	action := func(label, kind string, n int64) feishu.Button {
+		return feishu.Button{Text: label, Value: map[string]string{"draft": draft.ID, "kind": kind, "ticket": strconv.FormatInt(n, 10), "revision": strconv.FormatInt(draft.Revision, 10)}}
+	}
+	f := draft.Fields
+	text = fmt.Sprintf("%s\n优先级：%s；截止：%s\n描述：%s\n验收：%s", clip(f.Title, 160), f.Priority, f.Due, clip(f.Description, 900), clip(f.Acceptance, 500))
+	if len(matches) > 0 {
+		text += "\n疑似重复："
+	}
+	for _, t := range matches {
+		text += fmt.Sprintf("\n#%d %s", t.ID, clip(t.Fields.Title, 120))
+	}
+	buttons := []feishu.Button{action("确认新建", "create", 0)}
+	for _, t := range matches {
+		buttons = append(buttons, action(fmt.Sprintf("追加到 #%d", t.ID), "append", t.ID))
+	}
+	// Full draft and edits are available in the authenticated workbench; only owner can confirm.
+	text += "\n查看或改字段：" + strings.TrimRight(b.PublicURL, "/") + "/draft/" + draft.ID
+	return b.IM.SendCard(ctx, m.ChatID, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
+}
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+func (b *Bot) Reaction(ctx context.Context, r feishu.Reaction) error {
+	if !b.trusted(r.TenantKey, r.OperatorOpenID) || b.ReactionEmoji == "" || r.Emoji != b.ReactionEmoji || r.EventID == "" || r.MessageID == "" {
+		return nil
+	}
+	m, e := b.IM.GetMessage(ctx, r.MessageID)
+	if e != nil {
+		return e
+	}
+	// The reactor can only trigger a draft for their own message.
+	if m.SenderOpenID != r.OperatorOpenID {
+		return nil
+	}
+	m.EventID = r.EventID
+	if m.TenantKey != "" && m.TenantKey != r.TenantKey {
+		return nil
+	}
+	m.TenantKey = r.TenantKey
+	if m.ChatType == "" {
+		if _, ok := b.projectForChat(m.ChatID); ok {
+			m.ChatType = "group"
+		} else {
+			return nil
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.message(ctx, m, true)
+}
+func (b *Bot) Card(ctx context.Context, v feishu.CardAction) (string, error) {
+	if !b.trusted(v.TenantKey, v.OperatorOpenID) {
+		return "没有操作权限", nil
+	}
+	x, e := b.Core.Draft(ctx, v.Value["draft"], v.OperatorOpenID)
+	if errors.Is(e, core.ErrDenied) || errors.Is(e, core.ErrMissing) {
+		return "仅提出者能确认这张草稿", nil
+	}
+	if e != nil {
+		return "", e
+	}
+	if x.Source.Platform != "feishu" || x.Source.ChatID != v.ChatID {
+		return "仅能在原会话确认", nil
+	}
+	var to int64
+	switch v.Value["kind"] {
+	case "create":
+	case "append":
+		to, e = strconv.ParseInt(v.Value["ticket"], 10, 64)
+		if e != nil || to < 1 {
+			return "无效的追加项", nil
+		}
+	default:
+		return "无效的操作", nil
+	}
+	revision, e := strconv.ParseInt(v.Value["revision"], 10, 64)
+	if e != nil {
+		return "草稿确认已过期，请重新打开", nil
+	}
+	id, e := b.Core.Confirm(ctx, v.OperatorOpenID, x.ID, to, revision)
+	if errors.Is(e, core.ErrInvalid) {
+		return "草稿已变更、未填全，或目标工单已经关闭，请重新核对", nil
+	}
+	if e != nil {
+		return "", e
+	}
+	return fmt.Sprintf("已记录到 #%d", id), nil
+}

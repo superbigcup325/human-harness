@@ -1,0 +1,27 @@
+{
+  "listen": ":8080",
+  "database": "/data/workbench.db",
+  "public_url": "https://workbench.example.invalid",
+  "tenant": "replace-with-feishu-tenant-key",
+  "feishu": {
+    "app_id": "cli_replace_me",
+    "bot_open_id": "ou_replace_me",
+    "reaction_emoji": "OK",
+    "enable_bot": true
+  },
+  "claude": {
+    "base": "https://api.anthropic.com",
+    "model": "",
+    "redact": []
+  },
+  "projects": [{
+    "id": "demo",
+    "name": "示例项目",
+    "chat_id": "",
+    "membership": "list",
+    "members": [],
+    "leads": ["ou_replace_with_project_lead"],
+    "listen_all": false,
+    "no_external_model": true
+  }]
+}
