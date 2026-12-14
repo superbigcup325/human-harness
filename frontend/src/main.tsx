@@ -158,7 +158,7 @@ function App() {
     setDraft(null);if(route.kind!=="draft")return;setRouteError("");
     if(isDemo){setDraft(samples[route.id]||null);if(!samples[route.id])setRouteError("这个示例草稿已失效，请重新建单。");return;}
     if(!session)return;let stale=false;
-    api.draft(route.id).then(x=>{if(!stale)setDraft({...x,missing:x.missing||[],matches:x.matches||[]});}).catch(e=>{if(!stale)setRouteError(errorMessage(e));});
+    api.draft(route.id).then(x=>{if(stale)return;if(x.draft.ticketId){move("ticket/"+x.draft.ticketId);return;}setDraft({...x,missing:x.missing||[],matches:x.matches||[]});}).catch(e=>{if(!stale)setRouteError(errorMessage(e));});
     return ()=>{stale=true;};
   },[route,samples,session]);
   useEffect(()=>{if(route.kind!=="list"&&!(view==="desk"&&route.kind==="ticket"))heading.current?.focus();},[route.kind,view]);
@@ -180,7 +180,7 @@ function App() {
         setSamples(s=>({...s,[id]:{draft:{id,project:pid,revision:(o?.draft.revision||0)+1,fields},missing:missingOf(fields),matches}}));
         if(route.kind!=="draft")move("draft/"+id);
       }else if(route.kind==="draft"){
-        await api.edit(session.csrf,route.id,fields);const next=await api.draft(route.id);setDraft({...next,matches:next.matches||[],missing:next.missing||[]});
+        const next=await api.edit(session.csrf,route.id,fields);setDraft({...next,matches:next.matches||[],missing:next.missing||[]});
       }else{const {draft:d}=await api.newDraft(session.csrf,pid,fields);move("draft/"+d.id);}
     }finally{setBusy(false);}
   }
@@ -193,7 +193,7 @@ function App() {
         setLocalHistory(prev=>({...prev,[id]:[...(prev[id]||(appendTo?demoHistory:[])),item]}));
         move("ticket/"+id);
       }else{
-        const next=await api.confirm(session.csrf,draft.draft,appendTo);const pid=draft.draft.project||project;const fresh=await api.tickets(pid);setTickets(fresh.tickets||[]);move("ticket/"+next.ticketId);
+        const next=await api.confirm(session.csrf,draft.draft,appendTo);const pid=draft.draft.project||project;move("ticket/"+next.ticketId);if(pid!==project){setProject(pid);}else{void api.tickets(pid).then(fresh=>setTickets(fresh.tickets||[])).catch(e=>setListError(errorMessage(e)));}
       }
     }finally{setBusy(false);}
   }

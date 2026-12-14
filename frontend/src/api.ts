@@ -21,7 +21,7 @@ export const api = {
   ticket: (id:number) => fetchJSON<Detail>("/tickets/"+id),
   newDraft: (csrf:string,project:string,fields:Fields) => fetchJSON<{draft:Draft}>("/drafts",csrf,"POST",{project,fields}),
   draft: (id:string) => fetchJSON<DraftInfo>("/drafts/"+encodeURIComponent(id)),
-  edit: (csrf:string,id:string,fields:Fields) => fetchJSON<{draft:Draft}>("/drafts/"+encodeURIComponent(id),csrf,"PUT",{fields}),
+  edit: (csrf:string,id:string,fields:Fields) => fetchJSON<DraftInfo>("/drafts/"+encodeURIComponent(id),csrf,"PUT",{fields}),
   confirm: (csrf:string,draft:Draft,appendTo?:number) => fetchJSON<{ticketId:number}>("/drafts/"+encodeURIComponent(draft.id)+"/confirm",csrf,"POST",{revision:draft.revision,...(appendTo?{appendTo}:{})}),
   update: (csrf:string,id:number,body:{status?:string;priority?:string;assignee?:string}) => fetchJSON<unknown>("/tickets/"+id+"/update",csrf,"POST",body),
 };
