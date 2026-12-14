@@ -19,7 +19,7 @@ type Messenger interface {
 	GetMessage(context.Context, string) (feishu.Message, error)
 }
 type Bot struct {
-	Core                                     *core.Service
+	Core                                     core.Workbench
 	IM                                       Messenger
 	Model                                    model.Adapter
 	Tenant, OpenID, PublicURL, ReactionEmoji string
@@ -29,14 +29,6 @@ type Bot struct {
 
 func (b *Bot) trusted(tenant, actor string) bool {
 	return b.Tenant != "" && tenant == b.Tenant && actor != "" && actor != b.OpenID
-}
-func (b *Bot) projectForChat(chat string) (core.Project, bool) {
-	for _, p := range b.Core.Projects {
-		if p.ChatID != "" && p.ChatID == chat {
-			return p, true
-		}
-	}
-	return core.Project{}, false
 }
 func contains(xs []string, a string) bool {
 	for _, x := range xs {
@@ -74,7 +66,7 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 		}
 	}
 	if m.ChatType == "group" {
-		p, ok = b.projectForChat(m.ChatID)
+		p, ok = b.Core.ProjectForChat(m.ChatID)
 		if !ok || (!forced && !cmd && !contains(m.MentionOpenIDs, b.OpenID) && !p.ListenAll && draft.ID == "") {
 			return nil
 		}
@@ -83,11 +75,11 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 		}
 	} else if m.ChatType == "p2p" {
 		if draft.ID != "" {
-			p, ok = b.Core.Projects[draft.ProjectID]
+			p, ok = b.Core.Project(draft.ProjectID)
 		} else if cmd {
 			rest := strings.TrimSpace(strings.TrimPrefix(text, "/ticket "))
 			code, tail, _ := strings.Cut(rest, " ")
-			p, ok = b.Core.Projects[code]
+			p, ok = b.Core.Project(code)
 			text = tail
 		} else {
 			vis := b.Core.Visible(ctx, m.SenderOpenID)
@@ -204,7 +196,7 @@ func (b *Bot) Reaction(ctx context.Context, r feishu.Reaction) error {
 	}
 	m.TenantKey = r.TenantKey
 	if m.ChatType == "" {
-		if _, ok := b.projectForChat(m.ChatID); ok {
+		if _, ok := b.Core.ProjectForChat(m.ChatID); ok {
 			m.ChatType = "group"
 		} else {
 			return nil

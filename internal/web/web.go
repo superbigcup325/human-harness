@@ -24,11 +24,12 @@ type OAuth interface {
 	Exchange(context.Context, string, string) (Identity, error)
 }
 type App struct {
-	Core         *core.Service
+	Core         core.Workbench
 	OAuth        OAuth
 	Tenant       string
 	Secret       []byte
 	SecureCookie bool
+	FrontendDir  string
 }
 type signed struct {
 	Kind, Actor, Nonce, Verifier string
@@ -106,7 +107,11 @@ func (a *App) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, "wb_session", signed{Kind: "session", Actor: u.Actor, Nonce: random(), T: time.Now().Add(8 * time.Hour).Unix()}, 28800)
-	http.Redirect(w, r, "/", 303)
+	target := "/"
+	if a.FrontendDir != "" {
+		target = "/app/"
+	}
+	http.Redirect(w, r, target, 303)
 }
 func f(r *http.Request) core.Fields {
 	return core.Fields{Title: r.PostFormValue("title"), Description: r.PostFormValue("description"), Priority: r.PostFormValue("priority"), Due: r.PostFormValue("due"), Acceptance: r.PostFormValue("acceptance")}
@@ -117,7 +122,7 @@ func (a *App) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if e := a.Core.DB.PingContext(r.Context()); e != nil {
+		if e := a.Core.Health(r.Context()); e != nil {
 			http.Error(w, "unavailable", 503)
 			return
 		}
@@ -125,12 +130,17 @@ func (a *App) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /login", a.login)
 	mux.HandleFunc("GET /oauth/callback", a.callback)
+	mux.HandleFunc("/api/v1/", a.api)
+	if a.FrontendDir != "" {
+		mux.Handle("GET /app/", http.StripPrefix("/app/", http.FileServer(http.Dir(a.FrontendDir))))
+		mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/app/", 308) })
+	}
 	mux.HandleFunc("/", a.page)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		mux.ServeHTTP(w, r)
 	})
 }
