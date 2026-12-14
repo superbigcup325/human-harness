@@ -1,12 +1,25 @@
 services:
   workbench:
     build: .
-    env_file: .env
+    env_file:
+      - ${WORKBENCH_ENV_FILE:-.env}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${WORKBENCH_HOST_PORT:-8080}:8080"
     volumes:
-      - ./config.json:/config/config.json:ro
+      - type: bind
+        source: ${WORKBENCH_CONFIG_FILE:-./config.json}
+        target: /config/config.json
+        read_only: true
+        bind:
+          create_host_path: false
       - workbench-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 volumes:
   workbench-data:

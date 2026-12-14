@@ -1,5 +1,14 @@
 .git
 .env
+.env.*
+**/.env
+**/.env.*
 config.json
 *.db*
 workbench
+frontend/node_modules
+frontend/dist
+frontend/.vite
+frontend/coverage
+frontend/test-results
+frontend/playwright-report
