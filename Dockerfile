@@ -19,6 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0750 -o 65532 -g 65532 /data
+COPY LICENSE /usr/share/doc/team-workbench-bot/LICENSE
 COPY --from=backend /out/workbench /workbench
 COPY --from=frontend /src/dist/ /frontend/
 USER 65532:65532

@@ -1,6 +1,6 @@
 # 团队工作台 Bot
 
-团队可以通过飞书 Bot 草拟工单，也可以登录网页手动建单。两条路共用同一套项目权限、查重、确认和审计。源码公开，限非商业使用，见 [PolyForm Noncommercial 1.0.0](LICENSE)。
+团队可以通过飞书 Bot 草拟工单，也可以登录网页手动建单。两条路共用同一套项目权限、查重、确认和审计。源码公开，非商业使用按许可条款，见 [PolyForm Noncommercial 1.0.0](LICENSE)。
 
 ## 首版怎么用
 
@@ -26,7 +26,7 @@
 - `internal/core`：工单、草稿、项目权限、查重、事务与审计。MVP 使用 SQLite，项目名单和群绑定从配置加载；不要把多实例共享 SQLite 当作已支持。
 - `internal/feishu`：飞书长连接、API、身份登录适配。依据[飞书官方长连接](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)与[第三方网页登录](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN)，复用[官方 Go SDK](https://github.com/larksuite/oapi-sdk-go)。
 - `internal/intake`：Bot 触发策略与确认卡片。Claude 适配参考 [官方 structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)，换模型实现需遵守同一草稿接口。模型不参与授权。
-- `internal/web`：服务端渲染的列表、详情和手动建单，无单独的前端构建链。工单字段和项目界面的组织参考[开源项目 Plane](https://github.com/makeplane/plane)，没有复制其代码。
+- `internal/web`：提供 JSON API，前端用 React + TypeScript，支持台账、看板、值班台三种布局；服务端页面作为回退。工单字段和项目界面的组织参考[开源项目 Plane](https://github.com/makeplane/plane)，没有复制其代码。
 - PostgreSQL / Telegram、自动派单、催办、群内管理权限、用户对话保留策略、独立角色管理页不在此首版。项目和权限配置的变更需由管理员通过受版本控制的部署配置管理。工单变更写入应用审计表，普通成员没有修改入口。
 
 第三方依赖各自沿用上游许可证。商业授权不随本仓许可证授予。

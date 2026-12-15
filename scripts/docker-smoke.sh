@@ -59,7 +59,7 @@ asset=$(grep -Eo '/app/assets/[^" ]+\.js' "$sandbox/index.html" | head -n1)
 [ -n "$asset" ]
 curl --noproxy '*' -fsS --max-time 5 "$base$asset" -o "$sandbox/frontend.js"
 [ -s "$sandbox/frontend.js" ]
-dc exec -T workbench sh -ec 'test -s /data/workbench.db; printf persisted > /data/.smoke-marker'
+dc exec -T workbench sh -ec 'test -s /usr/share/doc/team-workbench-bot/LICENSE; test -s /data/workbench.db; printf persisted > /data/.smoke-marker'
 dc up --force-recreate --no-build --detach --wait --wait-timeout 90
 addr=$(dc port workbench 8080)
 curl --noproxy '*' -fsSL --max-time 5 "http://$addr/healthz" | grep -qx ok
