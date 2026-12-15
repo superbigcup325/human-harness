@@ -159,6 +159,13 @@ func run(ctx context.Context) error {
 	}
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "snapshot" {
+		if err := snapshotCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
