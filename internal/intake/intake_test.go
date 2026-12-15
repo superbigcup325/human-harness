@@ -77,6 +77,9 @@ func TestIntakeRequiresExplicitSignalAndUserConfirmation(t *testing.T) {
 	if xs, _ := s.List(ctx, "owner", "work"); len(xs) != 1 {
 		t.Fatal("idempotency failed")
 	}
+	if _, audit, err := s.Get(ctx, "owner", 1); err != nil || len(audit) != 1 || audit[0].Kind != "create" {
+		t.Fatalf("expected one creation audit: %#v %v", audit, err)
+	}
 	event.EventID, event.MessageID, event.ReplyToID, event.ChatID, event.Text = "3", "m3", "", "restricted", "敏感需求"
 	event.MentionOpenIDs = []string{"bot"}
 	n := m.calls
