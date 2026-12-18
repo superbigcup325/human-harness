@@ -73,6 +73,12 @@ func TestIntentWorkflowSeparatesAuthorizationAndExecution(t *testing.T) {
 		t.Fatal("choice consumed or retained source text")
 	}
 	v.ChatID = m.ChatID
+	original := v.Value
+	v.Value = map[string]string{"kind": "intent-choice", "ref": original["ref"], "intent": string(model.IntentAssignedWork)}
+	if msg, e := b.Card(t.Context(), v); e != nil || !strings.Contains(msg, "无效") {
+		t.Fatal("tampered group choice selected a private tool", msg, e)
+	}
+	v.Value = original
 	if msg, e := b.Card(t.Context(), v); e != nil || !strings.Contains(msg, "正在处理") {
 		t.Fatal("owner could not choose", msg, e)
 	}

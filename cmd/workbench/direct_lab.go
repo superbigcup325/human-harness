@@ -47,9 +47,10 @@ func allowsLabMessage(b directLab, m feishu.Message) bool {
 		return false
 	}
 	text := strings.TrimSpace(m.Text)
-	dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help")
+	natural := b.AllowIntent && text != "" && !strings.HasPrefix(text, "/")
+	dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help" || natural)
 	group := b.Group != nil && b.Bot != "" && m.ChatType == "group" && m.ChatID == b.Group.Chat && slices.Contains(m.MentionOpenIDs, b.Bot) &&
-		(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help" || intake.IsDiscussionCommand(text) || (b.AllowIntent && text != "" && !strings.HasPrefix(text, "/")))
+		(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help" || intake.IsDiscussionCommand(text) || natural)
 	return dm || group
 }
 
