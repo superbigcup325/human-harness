@@ -22,6 +22,12 @@ type Workbench interface {
 	List(context.Context, string, string) ([]Ticket, error)
 	Get(context.Context, string, int64) (Ticket, []Record, error)
 	Update(context.Context, string, int64, string, string, *string) error
+	ChooseDiscussionAction(context.Context, string, string, string, string, string, int) (Draft, bool, error)
+	MarkDiscussionDraftSent(context.Context, string, string, Draft) error
+	DiscussionByMessage(context.Context, string, string, DiscussionSource) (Discussion, error)
+	DiscussionInChat(context.Context, string, string, string, string, string) (Discussion, error)
+	SaveDiscussion(context.Context, string, string, DiscussionSource, DiscussionNotes) (Discussion, error)
+	MarkDiscussionSent(context.Context, string, Discussion) error
 	AuditIntake(context.Context, string, string, string) error
 }
 

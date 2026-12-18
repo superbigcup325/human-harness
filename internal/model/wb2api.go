@@ -59,29 +59,49 @@ func (a *WB2API) Extract(ctx context.Context, input string, previous core.Fields
 	previous.Due = Redact(previous.Due, a.extra)
 	raw, _ := json.Marshal(map[string]any{"message": Redact(input, a.extra), "draft": previous})
 	system := draftInstruction + " 严格返回一个 JSON 对象，且仅包含 is_request（布尔值）、fields（对象，固定包含 title、description、priority、due、acceptance，均为字符串）。"
+	content, err := a.jsonReply(ctx, system, string(raw), 1800)
+	if err != nil {
+		return Decision{}, err
+	}
+	var decoded struct {
+		IsRequest *bool        `json:"is_request"`
+		Fields    *core.Fields `json:"fields"`
+	}
+	d := json.NewDecoder(strings.NewReader(content))
+	d.DisallowUnknownFields()
+	var extra any
+	if d.Decode(&decoded) != nil || decoded.IsRequest == nil || decoded.Fields == nil || d.Decode(&extra) != io.EOF {
+		return Decision{}, errors.New("WB2API 草稿格式不符")
+	}
+	return Decision{IsRequest: *decoded.IsRequest, Fields: *decoded.Fields}, nil
+}
+
+// jsonReply shares the same fixed loopback destination and response limits
+// across typed operations. Neither request contains a model-controlled tool.
+func (a *WB2API) jsonReply(ctx context.Context, system, input string, maxTokens int) (string, error) {
 	body, _ := json.Marshal(map[string]any{
-		"model": a.model, "max_tokens": 1800, "stream": false,
-		"messages":        []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(raw)}},
+		"model": a.model, "max_tokens": maxTokens, "stream": false,
+		"messages":        []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": input}},
 		"response_format": map[string]string{"type": "json_object"},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return Decision{}, errors.New("WB2API 请求无效")
+		return "", errors.New("WB2API 请求无效")
 	}
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := a.client.Do(req)
 	if err != nil {
-		return Decision{}, errors.New("WB2API 本地连接失败")
+		return "", errors.New("WB2API 本地连接失败")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return Decision{}, fmt.Errorf("WB2API 请求失败（%d）", res.StatusCode)
+		return "", fmt.Errorf("WB2API 请求失败（%d）", res.StatusCode)
 	}
 	const limit = 128 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || len(data) > limit {
-		return Decision{}, errors.New("WB2API 响应不可读或超限")
+		return "", errors.New("WB2API 响应不可读或超限")
 	}
 	var response struct {
 		Choices []struct {
@@ -93,17 +113,7 @@ func (a *WB2API) Extract(ctx context.Context, input string, previous core.Fields
 		}
 	}
 	if json.Unmarshal(data, &response) != nil || len(response.Choices) != 1 || response.Choices[0].Finish != "stop" || response.Choices[0].Message.Refusal != "" {
-		return Decision{}, errors.New("WB2API 未返回完整草稿")
+		return "", errors.New("WB2API 未返回完整草稿")
 	}
-	var decoded struct {
-		IsRequest *bool        `json:"is_request"`
-		Fields    *core.Fields `json:"fields"`
-	}
-	d := json.NewDecoder(strings.NewReader(response.Choices[0].Message.Content))
-	d.DisallowUnknownFields()
-	var extra any
-	if d.Decode(&decoded) != nil || decoded.IsRequest == nil || decoded.Fields == nil || d.Decode(&extra) != io.EOF {
-		return Decision{}, errors.New("WB2API 草稿格式不符")
-	}
-	return Decision{IsRequest: *decoded.IsRequest, Fields: *decoded.Fields}, nil
+	return response.Choices[0].Message.Content, nil
 }

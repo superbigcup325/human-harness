@@ -52,6 +52,9 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	if !b.trusted(m.TenantKey, m.SenderOpenID) || m.EventID == "" || m.MessageID == "" || m.ChatID == "" || m.Text == "" {
 		return nil
 	}
+	if handled, err := b.discussionCommand(ctx, m, forced); handled {
+		return err
+	}
 	if handled, err := b.helpCommand(ctx, m, forced); handled {
 		return err
 	}
@@ -126,11 +129,15 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	if !ok || (draft.ID != "" && draft.ProjectID != p.ID) {
 		return nil
 	}
+	return b.extractDraft(ctx, m, p, draft, text, forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID))
+}
+
+func (b *Bot) extractDraft(ctx context.Context, m feishu.Message, p core.Project, draft core.Draft, text string, explicit bool) error {
 	if _, e := b.Core.Role(ctx, p.ID, m.SenderOpenID); e != nil {
 		return nil
 	}
 	if p.NoExternalModel || b.Model == nil {
-		if forced || cmd || contains(m.MentionOpenIDs, b.OpenID) || m.ChatType == "p2p" || draft.ID != "" {
+		if explicit || draft.ID != "" {
 			return b.IM.SendText(ctx, m.ChatID, "这个项目不把需求发给云模型，请在网页手动建单："+b.webURL(p.ID))
 		}
 		return nil
@@ -139,14 +146,14 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 		if e := b.Core.AuditIntake(ctx, m.EventID, m.SenderOpenID, p.ID); e != nil {
 			return e
 		}
-		if forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID) {
+		if explicit {
 			return b.IM.SendText(ctx, m.ChatID, "这条消息未自动处理。可以在网页手动建单："+b.webURL(p.ID))
 		}
 		return nil
 	}
 	result, e := b.Model.Extract(ctx, text, draft.Fields)
 	if e != nil {
-		if forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID) || draft.ID != "" {
+		if explicit || draft.ID != "" {
 			return b.IM.SendText(ctx, m.ChatID, "没能解析这条需求，请稍后重试或到网页手动建单："+b.webURL(p.ID))
 		}
 		return nil
@@ -249,6 +256,9 @@ func (b *Bot) Card(ctx context.Context, v feishu.CardAction) (string, error) {
 	if !b.trusted(v.TenantKey, v.OperatorOpenID) {
 		return "没有操作权限", nil
 	}
+	if v.Value["kind"] == "discussion-draft" {
+		return b.discussionAction(ctx, v)
+	}
 	x, e := b.Core.Draft(ctx, v.Value["draft"], v.OperatorOpenID)
 	if errors.Is(e, core.ErrDenied) || errors.Is(e, core.ErrMissing) {
 		return "仅提出者能确认这张草稿", nil
@@ -258,6 +268,15 @@ func (b *Bot) Card(ctx context.Context, v feishu.CardAction) (string, error) {
 	}
 	if x.Source.Platform != "feishu" || x.Source.ChatID != v.ChatID {
 		return "仅能在原会话确认", nil
+	}
+	if x.Source.DiscussionID != "" {
+		_, err := b.Core.DiscussionInChat(ctx, v.OperatorOpenID, x.ProjectID, v.TenantKey, v.ChatID, x.Source.DiscussionID)
+		if errors.Is(err, core.ErrDenied) || errors.Is(err, core.ErrMissing) {
+			return "仅能在原项目、原会话确认", nil
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	var to int64
 	switch v.Value["kind"] {

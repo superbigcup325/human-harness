@@ -44,7 +44,10 @@ type Fields struct {
 	Due         string `json:"due"`
 	Acceptance  string `json:"acceptance"`
 }
-type Source struct{ Platform, ChatID, MessageID string }
+type Source struct {
+	Platform, ChatID, MessageID string
+	DiscussionID                string `json:",omitempty"`
+}
 type Draft struct {
 	ID, ProjectID, Owner string
 	Fields               Fields
@@ -93,7 +96,7 @@ func Open(path string, projects []Project, check MembershipCheck) (*Service, err
 		return nil, e
 	}
 	d.SetMaxOpenConns(1)
-	if _, e = d.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; " + schema); e != nil {
+	if _, e = d.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; " + schema + discussionSchema); e != nil {
 		d.Close()
 		return nil, e
 	}
@@ -194,7 +197,13 @@ func (s *Service) Draft(ctx context.Context, id, actor string) (Draft, error) {
 	if e != nil {
 		return x, e
 	}
-	_, e = s.Role(ctx, x.ProjectID, actor)
+	if x.Source.DiscussionID != "" {
+		if err := s.discussionRole(ctx, actor, x.ProjectID, x.Source.ChatID); err != nil {
+			return Draft{}, err
+		}
+	} else {
+		_, e = s.Role(ctx, x.ProjectID, actor)
+	}
 	return x, e
 }
 func (s *Service) Begin(ctx context.Context, actor, project string, source Source, f Fields, event string) (Draft, error) {
@@ -325,6 +334,9 @@ func (s *Service) Confirm(ctx context.Context, actor, id string, appendTo, revis
 	}
 	if _, e = tx.ExecContext(ctx, "UPDATE drafts SET ticket_id=?,action=?,match_id=? WHERE id=?", ticket, kind, appendTo, id); e != nil {
 		return 0, e
+	}
+	if err := s.auditDiscussion(ctx, tx, x, ticket, at); err != nil {
+		return 0, err
 	}
 	return ticket, tx.Commit()
 }
