@@ -22,6 +22,8 @@ Natural-language routing needs a configured model. Slash commands still work; se
 
 ## Start with the Bot only
 
+For a fresh Feishu test app, run `bash scripts/feishu-pair.sh` for [guided QR setup and DM pairing](docs/feishu-pair.md). For an existing app, use the manual setup below.
+
 1. Copy `config.example.json` to `config.json` and `.env.example` to `.env`. Set the Feishu app, tenant, project membership and group binding. Supply `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters.
 2. Enable the bot and its WebSocket event subscriptions in a Feishu test tenant. Add it to the bound group, then run:
 

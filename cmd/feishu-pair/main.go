@@ -59,7 +59,7 @@ func qrURL(raw string) bool {
 	return false
 }
 
-func pair(ctx context.Context, dir, name string, existing *pairingProfile) error {
+func pair(ctx context.Context, dir, name string, existing *pairingProfile, terminalQR bool) error {
 	if !filepath.IsAbs(dir) {
 		return errors.New("请使用绝对路径保存扫码会话")
 	}
@@ -104,6 +104,14 @@ func pair(ctx context.Context, dir, name string, existing *pairingProfile) error
 				return
 			}
 			fmt.Println("QR_READY")
+			if terminalQR {
+				display := exec.CommandContext(ctx, "qrencode", "-t", "ANSIUTF8", "-m", "4", "-o", "-")
+				display.Stdin = strings.NewReader(info.URL)
+				display.Stdout = os.Stdout
+				if err := display.Run(); err != nil {
+					fmt.Fprintln(os.Stderr, "无法在终端显示二维码，请打开 feishu-pair.png")
+				}
+			}
 		},
 	}
 	if existing != nil {
@@ -157,6 +165,7 @@ func main() {
 	name := flag.String("name", "Human Harness 联调 Bot", "test app name")
 	extend := flag.String("group-grant-from", "", "approved registration directory of the existing test app")
 	fromDM := flag.String("bound-dm-from", "", "existing paired DM directory for binding one authorized test group")
+	terminalQR := flag.Bool("terminal-qr", false, "also render the QR code in a private terminal")
 	bind := flag.Bool("bind", false, "bind the approved owner via Feishu direct message")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -175,7 +184,7 @@ func main() {
 		}
 		existing = prior
 	}
-	run := func() error { return pair(ctx, *dir, *name, existing) }
+	run := func() error { return pair(ctx, *dir, *name, existing, *terminalQR) }
 	if *bind || *fromDM != "" {
 		run = func() error { return bindConversation(ctx, *dir, *fromDM) }
 	}

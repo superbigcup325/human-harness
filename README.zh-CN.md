@@ -22,6 +22,8 @@
 
 ## 默认只启动 Bot
 
+第一次创建飞书测试应用，可运行 `bash scripts/feishu-pair.sh`，按[向导扫码和绑定私聊](docs/feishu-pair.md)。已有应用可直接按下面的步骤配置。
+
 1. 复制 `config.example.json` 为 `config.json`，复制 `.env.example` 为 `.env`。配置飞书应用、租户、项目成员和群绑定。设置 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`。
 2. 在飞书测试租户开启 Bot 和长连接事件订阅，把机器人加入已绑定项目的群，然后启动：
 
