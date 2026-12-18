@@ -25,18 +25,12 @@ type directLab struct {
 func restrictLab(h feishu.Handlers, b directLab) feishu.Handlers {
 	return feishu.Handlers{
 		Message: func(ctx context.Context, m feishu.Message) error {
-			if h.Message == nil || m.SenderOpenID != b.Owner {
-				return nil
-			}
-			text := strings.TrimSpace(m.Text)
-			dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help")
-			group := b.Group != nil && b.Bot != "" && m.ChatType == "group" && m.ChatID == b.Group.Chat && slices.Contains(m.MentionOpenIDs, b.Bot) &&
-				(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help")
-			if !dm && !group {
+			if h.Message == nil || !allowsLabMessage(b, m) {
 				return nil
 			}
 			return h.Message(ctx, m)
 		},
+
 		Card: func(ctx context.Context, m feishu.CardAction) (string, error) {
 			if h.Card == nil || (m.ChatID != b.Chat && (b.Group == nil || m.ChatID != b.Group.Chat)) || m.OperatorOpenID != b.Owner {
 				return "", nil
@@ -44,6 +38,17 @@ func restrictLab(h feishu.Handlers, b directLab) feishu.Handlers {
 			return h.Card(ctx, m)
 		},
 	}
+}
+
+func allowsLabMessage(b directLab, m feishu.Message) bool {
+	if m.SenderOpenID != b.Owner {
+		return false
+	}
+	text := strings.TrimSpace(m.Text)
+	dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help")
+	group := b.Group != nil && b.Bot != "" && m.ChatType == "group" && m.ChatID == b.Group.Chat && slices.Contains(m.MentionOpenIDs, b.Bot) &&
+		(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help")
+	return dm || group
 }
 
 func validateLabProjects(b directLab, projects []core.Project) bool {
