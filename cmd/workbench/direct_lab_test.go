@@ -58,4 +58,13 @@ func TestRestrictLabGroupRequiresBoundRoomOwnerAndMention(t *testing.T) {
 	if e := h.Message(t.Context(), good); e != nil || n != 1 {
 		t.Fatal("expected authorized group request", e, n)
 	}
+	good.Text = "/summary 已决定：提交联调记录"
+	if e := h.Message(t.Context(), good); e != nil || n != 2 {
+		t.Fatal("expected authorized summary request", e, n)
+	}
+	good.MentionOpenIDs = nil
+	if e := h.Message(t.Context(), good); e != nil || n != 2 {
+		t.Fatal("summary without mention escaped the lab gate", e, n)
+	}
+
 }

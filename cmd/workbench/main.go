@@ -18,6 +18,7 @@ import (
 
 	"team-workbench-bot/internal/core"
 	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/inbox"
 	"team-workbench-bot/internal/intake"
 	"team-workbench-bot/internal/model"
 	"team-workbench-bot/internal/web"
@@ -35,6 +36,7 @@ type Config struct {
 		ReactionEmoji string     `json:"reaction_emoji"`
 		EnableBot     bool       `json:"enable_bot"`
 		DirectLab     *directLab `json:"direct_lab"`
+		InboxPath     string     `json:"inbox_path"`
 	} `json:"feishu"`
 	WB2API *struct {
 		Base   string   `json:"base"`
@@ -145,6 +147,7 @@ func run(ctx context.Context) error {
 	}
 	defer service.DB.Close()
 	var extractor model.Adapter
+	var redactPatterns []*regexp.Regexp
 	compileRedactions := func(patterns []string) ([]*regexp.Regexp, error) {
 		var extra []*regexp.Regexp
 		for _, pattern := range patterns {
@@ -161,6 +164,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		redactPatterns = extra
 		extractor, err = model.NewWB2API(c.WB2API.Base, secret("WB2API_API_KEY"), c.WB2API.Model, extra)
 		if err != nil {
 			return err
@@ -170,6 +174,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		redactPatterns = extra
 		extractor = model.Claude{Base: c.Claude.Base, Model: c.Claude.Model, Token: token, Extra: extra}
 	}
 
@@ -191,9 +196,32 @@ func run(ctx context.Context) error {
 		}
 		queries = &intake.WorkbenchQueries{Provider: provider, AppID: c.Feishu.AppID, ProjectIDs: p.Projects}
 	}
+	var durable *inbox.Inbox
+	if c.Feishu.InboxPath != "" {
+		if !c.Feishu.EnableBot {
+			return errors.New("配置飞书收件库前需启用 Bot")
+		}
+		durable, e = openInbox(c)
+		if e != nil {
+			return e
+		}
+		defer durable.Close()
+	}
 	h := (&web.App{Core: service, OAuth: oauth{client}, Tenant: c.Tenant, Secret: []byte(key), SecureCookie: true, FrontendDir: os.Getenv("WORKBENCH_FRONTEND_DIR")}).Handler()
 	server := http.Server{Addr: c.Listen, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
 	errc := make(chan error, 2)
+	botCtx, stopBot := context.WithCancel(ctx)
+	botDone := make(chan struct{})
+	defer func() {
+		stopBot()
+		if durable != nil {
+			select {
+			case <-botDone:
+			case <-time.After(3 * time.Second):
+				slog.Warn("feishu_worker_shutdown_timeout")
+			}
+		}
+	}()
 	go func() { slog.Info("http_listening", "address", c.Listen); errc <- server.ListenAndServe() }()
 	if c.Feishu.EnableBot {
 		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
@@ -201,11 +229,25 @@ func run(ctx context.Context) error {
 			bot.HelpPrivateProject = b.Project
 		}
 		go func() {
+			defer close(botDone)
 			handlers := feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card}
 			if c.Feishu.DirectLab != nil {
 				handlers = restrictLab(handlers, *c.Feishu.DirectLab)
 			}
-			errc <- client.Run(ctx, handlers)
+			if durable != nil {
+				policy := feishu.DurablePolicy{
+					ScrubText: func(text string) string { return model.Redact(text, redactPatterns) },
+					AllowMessage: func(ctx context.Context, m feishu.Message) (bool, error) {
+						return durableAdmission(ctx, service, c.Feishu.BotOpenID, c.Feishu.DirectLab, m)
+					},
+					AllowReference: func(ctx context.Context, r inbox.Reference) (bool, error) {
+						return durableReferenceAdmission(ctx, service, c.Tenant, c.Feishu.DirectLab, r)
+					},
+				}
+				errc <- client.RunDurable(botCtx, handlers, durable, policy)
+				return
+			}
+			errc <- client.Run(botCtx, handlers)
 		}()
 	}
 	select {
@@ -224,6 +266,17 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if len(os.Args) > 1 && os.Args[1] == "inbox" {
+		cfg, err := load(env("WORKBENCH_CONFIG", "config.json"))
+		if err == nil {
+			err = inboxCommand(ctx, cfg, os.Args[2:])
+		}
+		if err != nil {
+			slog.Error("inbox_command_failed", "error", err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	if e := run(ctx); e != nil {
 		slog.Error("workbench_stopped", "error", e.Error())
 		os.Exit(1)

@@ -7,6 +7,7 @@ import (
 
 	"team-workbench-bot/internal/core"
 	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/intake"
 )
 
 type directLab struct {
@@ -47,7 +48,7 @@ func allowsLabMessage(b directLab, m feishu.Message) bool {
 	text := strings.TrimSpace(m.Text)
 	dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help")
 	group := b.Group != nil && b.Bot != "" && m.ChatType == "group" && m.ChatID == b.Group.Chat && slices.Contains(m.MentionOpenIDs, b.Bot) &&
-		(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help")
+		(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help" || intake.IsDiscussionCommand(text))
 	return dm || group
 }
 
