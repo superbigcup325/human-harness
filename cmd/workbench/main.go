@@ -35,6 +35,11 @@ type Config struct {
 		ReactionEmoji string `json:"reaction_emoji"`
 		EnableBot     bool   `json:"enable_bot"`
 	} `json:"feishu"`
+	WB2API *struct {
+		Base   string   `json:"base"`
+		Model  string   `json:"model"`
+		Redact []string `json:"redact"`
+	} `json:"wb2api"`
 	Claude struct {
 		Base   string   `json:"base"`
 		Model  string   `json:"model"`
@@ -130,17 +135,34 @@ func run(ctx context.Context) error {
 	}
 	defer service.DB.Close()
 	var extractor model.Adapter
-	if token := secret("ANTHROPIC_API_KEY"); token != "" && c.Claude.Model != "" {
+	compileRedactions := func(patterns []string) ([]*regexp.Regexp, error) {
 		var extra []*regexp.Regexp
-		for _, pattern := range c.Claude.Redact {
-			x, e := regexp.Compile(pattern)
-			if e != nil {
-				return errors.New("脱敏规则不是有效正则表达式")
+		for _, pattern := range patterns {
+			x, err := regexp.Compile(pattern)
+			if err != nil {
+				return nil, errors.New("脱敏规则不是有效正则表达式")
 			}
 			extra = append(extra, x)
 		}
+		return extra, nil
+	}
+	if c.WB2API != nil {
+		extra, err := compileRedactions(c.WB2API.Redact)
+		if err != nil {
+			return err
+		}
+		extractor, err = model.NewWB2API(c.WB2API.Base, secret("WB2API_API_KEY"), c.WB2API.Model, extra)
+		if err != nil {
+			return err
+		}
+	} else if token := secret("ANTHROPIC_API_KEY"); token != "" && c.Claude.Model != "" {
+		extra, err := compileRedactions(c.Claude.Redact)
+		if err != nil {
+			return err
+		}
 		extractor = model.Claude{Base: c.Claude.Base, Model: c.Claude.Model, Token: token, Extra: extra}
 	}
+
 	var queries *intake.WorkbenchQueries
 	if p := c.WorkbenchProvider; p != nil {
 		if len(p.Projects) == 0 {
