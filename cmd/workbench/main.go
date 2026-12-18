@@ -30,10 +30,11 @@ type Config struct {
 	PublicURL string `json:"public_url"`
 	Tenant    string `json:"tenant"`
 	Feishu    struct {
-		AppID         string `json:"app_id"`
-		BotOpenID     string `json:"bot_open_id"`
-		ReactionEmoji string `json:"reaction_emoji"`
-		EnableBot     bool   `json:"enable_bot"`
+		AppID         string     `json:"app_id"`
+		BotOpenID     string     `json:"bot_open_id"`
+		ReactionEmoji string     `json:"reaction_emoji"`
+		EnableBot     bool       `json:"enable_bot"`
+		DirectLab     *directLab `json:"direct_lab"`
 	} `json:"feishu"`
 	WB2API *struct {
 		Base   string   `json:"base"`
@@ -98,6 +99,14 @@ func load(path string) (Config, error) {
 	}
 	if c.Tenant == "" || c.Feishu.AppID == "" || c.Feishu.EnableBot && c.Feishu.BotOpenID == "" || len(c.Projects) == 0 {
 		return c, errors.New("缺少飞书租户、应用、Bot 身份或项目配置")
+	}
+	if b := c.Feishu.DirectLab; b != nil {
+		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") ||
+			len(c.Projects) != 1 || c.Projects[0].ID != b.Project || c.Projects[0].ChatID != "" || c.Projects[0].Membership != "list" ||
+			len(c.Projects[0].Members) != 1 || c.Projects[0].Members[0] != b.Owner ||
+			!strings.HasPrefix(c.Listen, "127.0.0.1:") {
+			return c, errors.New("飞书私聊测试模式须绑定一个回环监听、独立项目和唯一用户")
+		}
 	}
 	for _, p := range c.Projects {
 		if ok, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,48}$`, p.ID); !ok {
@@ -188,7 +197,11 @@ func run(ctx context.Context) error {
 	if c.Feishu.EnableBot {
 		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
 		go func() {
-			errc <- client.Run(ctx, feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card})
+			handlers := feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card}
+			if c.Feishu.DirectLab != nil {
+				handlers = restrictLab(handlers, *c.Feishu.DirectLab)
+			}
+			errc <- client.Run(ctx, handlers)
 		}()
 	}
 	select {
