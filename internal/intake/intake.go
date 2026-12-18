@@ -54,19 +54,34 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	if handled, err := b.queryWorkbench(ctx, m, forced); handled {
 		return err
 	}
+	if m.ChatType != "p2p" && m.ChatType != "group" {
+		return nil
+	}
+	if handled, err := b.resumeReply(ctx, m); handled || err != nil {
+		return err
+	}
 	text := strings.TrimSpace(m.Text)
 	cmd := strings.HasPrefix(text, "/ticket ")
 	var p core.Project
 	var ok bool
 	var draft core.Draft
-	if m.ReplyToID != "" {
-		if x, e := b.Core.Linked(ctx, m.ChatID, m.SenderOpenID, m.ReplyToID); e == nil && x.TicketID == 0 {
+	for _, anchor := range []string{m.ReplyToID, m.RootID} {
+		if anchor == "" {
+			continue
+		}
+		x, err := b.Core.Linked(ctx, m.ChatID, m.SenderOpenID, anchor)
+		switch {
+		case errors.Is(err, core.ErrMissing):
+			continue
+		case errors.Is(err, core.ErrDenied):
+			return nil
+		case err != nil:
+			return err
+		case x.TicketID == 0:
 			draft = x
 		}
-	}
-	if draft.ID == "" && m.RootID != "" {
-		if x, e := b.Core.Linked(ctx, m.ChatID, m.SenderOpenID, m.RootID); e == nil && x.TicketID == 0 {
-			draft = x
+		if draft.ID != "" {
+			break
 		}
 	}
 	if m.ChatType == "group" {
@@ -135,22 +150,38 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	if !result.IsRequest {
 		return nil
 	}
-	if draft.ID == "" {
-		draft, e = b.Core.Begin(ctx, m.SenderOpenID, p.ID, core.Source{Platform: "feishu", ChatID: m.ChatID, MessageID: m.MessageID}, result.Fields, m.EventID)
-	} else {
-		draft, e = b.Core.Edit(ctx, draft.ID, m.SenderOpenID, result.Fields)
+	source := core.Source{Platform: "feishu", ChatID: m.ChatID, MessageID: m.MessageID}
+	if err := b.Core.ApplyFeishuMessage(ctx, m.SenderOpenID, p.ID, source, m.EventID, draft, result.Fields); err != nil {
+		return err
 	}
-	if e != nil {
-		return e
+	_, e = b.resumeReply(ctx, m)
+	return e
+}
+
+func (b *Bot) resumeReply(ctx context.Context, m feishu.Message) (bool, error) {
+	draft, pending, err := b.Core.FeishuReply(ctx, m.ChatID, m.SenderOpenID, m.MessageID)
+	switch {
+	case errors.Is(err, core.ErrMissing):
+		return false, nil
+	case errors.Is(err, core.ErrDenied):
+		return true, nil
+	case err != nil || !pending:
+		return true, err
 	}
-	if draft.TicketID > 0 {
-		return nil
+	if m.ChatType == "group" {
+		if p, ok := b.Core.ProjectForChat(m.ChatID); !ok || p.ID != draft.ProjectID {
+			return true, nil
+		}
 	}
-	if e = b.Core.Link(ctx, m.ChatID, m.SenderOpenID, m.MessageID, draft.ID); e != nil {
-		return e
+	if err := b.sendPrompt(ctx, m.ChatID, draft); err != nil {
+		return true, err
 	}
+	return true, b.Core.MarkFeishuReplySent(ctx, draft, m.MessageID)
+}
+
+func (b *Bot) sendPrompt(ctx context.Context, chat string, draft core.Draft) error {
 	if missing := draft.Fields.Missing(); len(missing) > 0 {
-		return b.IM.SendText(ctx, m.ChatID, "还缺："+strings.Join(missing, "、")+"。请直接回复你刚才的那条消息补充；也可在网页打开草稿："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+draft.ID)
+		return b.IM.SendText(ctx, chat, "还缺："+strings.Join(missing, "、")+"。请直接回复你刚才的那条消息补充；也可在网页打开草稿："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+draft.ID)
 	}
 	matches, e := b.Core.Suggest(ctx, draft)
 	if e != nil {
@@ -160,7 +191,7 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 		return feishu.Button{Text: label, Value: map[string]string{"draft": draft.ID, "kind": kind, "ticket": strconv.FormatInt(n, 10), "revision": strconv.FormatInt(draft.Revision, 10)}}
 	}
 	f := draft.Fields
-	text = fmt.Sprintf("%s\n优先级：%s；截止：%s\n描述：%s\n验收：%s", clip(f.Title, 160), f.Priority, f.Due, clip(f.Description, 900), clip(f.Acceptance, 500))
+	text := fmt.Sprintf("%s\n优先级：%s；截止：%s\n描述：%s\n验收：%s", clip(f.Title, 160), f.Priority, f.Due, clip(f.Description, 900), clip(f.Acceptance, 500))
 	if len(matches) > 0 {
 		text += "\n疑似重复："
 	}
@@ -173,7 +204,7 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	}
 	// Full draft and edits are available in the authenticated workbench; only owner can confirm.
 	text += "\n查看或改字段：" + strings.TrimRight(b.PublicURL, "/") + "/draft/" + draft.ID
-	return b.IM.SendCard(ctx, m.ChatID, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
+	return b.IM.SendCard(ctx, chat, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
 }
 func clip(s string, n int) string {
 	r := []rune(s)

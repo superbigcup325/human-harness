@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY,ticket_id INTEGER NOT
 CREATE INDEX IF NOT EXISTS records_ticket ON records(ticket_id,id);
 CREATE TABLE IF NOT EXISTS intake (event TEXT PRIMARY KEY,draft_id TEXT);
 CREATE TABLE IF NOT EXISTS conversations(chat TEXT NOT NULL,actor TEXT NOT NULL,anchor TEXT NOT NULL,draft_id TEXT NOT NULL REFERENCES drafts(id), PRIMARY KEY(chat,actor,anchor));
+CREATE TABLE IF NOT EXISTS feishu_pending_replies(draft_id TEXT PRIMARY KEY REFERENCES drafts(id),anchor TEXT NOT NULL,revision INTEGER NOT NULL);
 `
 
 func Open(path string, projects []Project, check MembershipCheck) (*Service, error) {
@@ -200,16 +201,21 @@ func (s *Service) Begin(ctx context.Context, actor, project string, source Sourc
 	if _, e := s.Role(ctx, project, actor); e != nil {
 		return Draft{}, e
 	}
-	id, e := token()
+	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return Draft{}, e
 	}
-	x := Draft{ID: id, ProjectID: project, Owner: actor, Fields: f.Normal(), Source: source, Revision: 1}
-	tx, e := s.DB.BeginTx(ctx, nil)
-	if e != nil {
-		return x, e
-	}
 	defer tx.Rollback()
+	x, e := beginDraft(ctx, tx, actor, project, source, f, event)
+	if e != nil {
+		return Draft{}, e
+	}
+	return x, tx.Commit()
+}
+
+func beginDraft(ctx context.Context, tx *sql.Tx, actor, project string, source Source, f Fields, event string) (Draft, error) {
+	var x Draft
+	var e error
 	if event != "" {
 		var existing string
 		e = tx.QueryRowContext(ctx, "SELECT draft_id FROM intake WHERE event=?", event).Scan(&existing)
@@ -220,6 +226,11 @@ func (s *Service) Begin(ctx context.Context, actor, project string, source Sourc
 			return x, e
 		}
 	}
+	id, e := token()
+	if e != nil {
+		return Draft{}, e
+	}
+	x = Draft{ID: id, ProjectID: project, Owner: actor, Fields: f.Normal(), Source: source, Revision: 1}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO drafts(id,project,owner,fields,source) VALUES(?,?,?,?,?)", id, project, actor, encode(x.Fields), encode(source)); e != nil {
 		return x, e
 	}
@@ -228,15 +239,21 @@ func (s *Service) Begin(ctx context.Context, actor, project string, source Sourc
 			return x, e
 		}
 	}
-	return x, tx.Commit()
+	return x, nil
 }
 func (s *Service) Edit(ctx context.Context, id, actor string, f Fields) (Draft, error) {
 	x, e := s.Draft(ctx, id, actor)
 	if e != nil {
 		return x, e
 	}
+	return editDraft(ctx, s.DB, x, f)
+}
+
+func editDraft(ctx context.Context, w interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, x Draft, f Fields) (Draft, error) {
 	x.Fields = f.Normal()
-	res, e := s.DB.ExecContext(ctx, "UPDATE drafts SET fields=?,revision=revision+1 WHERE id=? AND owner=? AND ticket_id=0 AND revision=?", encode(x.Fields), id, actor, x.Revision)
+	res, e := w.ExecContext(ctx, "UPDATE drafts SET fields=?,revision=revision+1 WHERE id=? AND owner=? AND ticket_id=0 AND revision=?", encode(x.Fields), x.ID, x.Owner, x.Revision)
 	if e != nil {
 		return x, e
 	}
@@ -249,13 +266,6 @@ func (s *Service) Edit(ctx context.Context, id, actor string, f Fields) (Draft, 
 	}
 	x.Revision++
 	return x, nil
-}
-func (s *Service) Link(ctx context.Context, chat, actor, anchor, id string) error {
-	if chat == "" || actor == "" || anchor == "" {
-		return ErrInvalid
-	}
-	_, e := s.DB.ExecContext(ctx, "INSERT INTO conversations VALUES(?,?,?,?) ON CONFLICT(chat,actor,anchor) DO UPDATE SET draft_id=excluded.draft_id", chat, actor, anchor, id)
-	return e
 }
 func (s *Service) Linked(ctx context.Context, chat, actor, anchor string) (Draft, error) {
 	var id string

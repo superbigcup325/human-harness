@@ -16,7 +16,9 @@ type Workbench interface {
 	Confirm(context.Context, string, string, int64, int64) (int64, error)
 	Suggest(context.Context, Draft) ([]Ticket, error)
 	Linked(context.Context, string, string, string) (Draft, error)
-	Link(context.Context, string, string, string, string) error
+	FeishuReply(context.Context, string, string, string) (Draft, bool, error)
+	ApplyFeishuMessage(context.Context, string, string, Source, string, Draft, Fields) error
+	MarkFeishuReplySent(context.Context, Draft, string) error
 	List(context.Context, string, string) ([]Ticket, error)
 	Get(context.Context, string, int64) (Ticket, []Record, error)
 	Update(context.Context, string, int64, string, string, *string) error
