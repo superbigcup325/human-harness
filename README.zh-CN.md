@@ -54,7 +54,7 @@ curl -fsS http://127.0.0.1:8080/healthz
 - [指令速查](docs/commands.zh-CN.md)和[意图路由](docs/intent-workflow.zh-CN.md)
 - [讨论总结与持久收件](docs/feishu-discussion-inbox.zh-CN.md)
 - [外部工作台接口](docs/workbench-v1.zh-CN.md)和[适配 Skill](skills/workbench-provider-adapter/SKILL.zh-CN.md)
-- [验收说明](docs/acceptance.zh-CN.md)和[仓库协作说明](AGENTS.zh-CN.md)
+- [验收说明](docs/acceptance.zh-CN.md)和[仓库协作说明（英文）](AGENTS.md)
 
 ## 配置与测试
 
