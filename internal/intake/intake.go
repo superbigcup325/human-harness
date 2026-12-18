@@ -22,6 +22,7 @@ type Bot struct {
 	Core                                     core.Workbench
 	IM                                       Messenger
 	Model                                    model.Adapter
+	Queries                                  *WorkbenchQueries
 	Tenant, OpenID, PublicURL, ReactionEmoji string
 	// MVP has one worker. Serialize drafts and keep side effects out of model code.
 	mu sync.Mutex
@@ -49,6 +50,9 @@ func (b *Bot) Message(ctx context.Context, m feishu.Message) error {
 func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error {
 	if !b.trusted(m.TenantKey, m.SenderOpenID) || m.EventID == "" || m.MessageID == "" || m.ChatID == "" || m.Text == "" {
 		return nil
+	}
+	if handled, err := b.queryWorkbench(ctx, m, forced); handled {
+		return err
 	}
 	text := strings.TrimSpace(m.Text)
 	cmd := strings.HasPrefix(text, "/ticket ")

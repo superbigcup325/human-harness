@@ -1,0 +1,270 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Human Harness Workbench Query Provider",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "botBearer": []
+    }
+  ],
+  "paths": {
+    "/workbench/v1/projects": {
+      "post": {
+        "operationId": "listProjects",
+        "description": "Read-only; scope by the authenticated bot and mapped subject before pagination.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result page (empty items if no results).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or cursor"
+          },
+          "401": {
+            "description": "Invalid service credential"
+          },
+          "403": {
+            "description": "No authorized identity"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/workbench/v1/work": {
+      "post": {
+        "operationId": "listAssignedWork",
+        "description": "Read-only; scope by the authenticated bot and mapped subject before pagination.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result page (empty items if no results).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or cursor"
+          },
+          "401": {
+            "description": "Invalid service credential"
+          },
+          "403": {
+            "description": "No authorized identity"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Temporarily unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "botBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Query": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "project_ids",
+          "limit",
+          "cursor"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tenant",
+              "app_id",
+              "open_id"
+            ],
+            "properties": {
+              "tenant": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "description": "Single line plain text; no control characters or surrounding whitespace."
+              },
+              "app_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "description": "Single line plain text; no control characters or surrounding whitespace."
+              },
+              "open_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "description": "Single line plain text; no control characters or surrounding whitespace."
+              }
+            }
+          },
+          "project_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,48}$"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{0,128}$"
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Single line plain text; no control characters or surrounding whitespace."
+          }
+        }
+      },
+      "Work": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "assignee",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$"
+          },
+          "project_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Single line plain text; no control characters or surrounding whitespace."
+          },
+          "assignee": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Single line plain text; no control characters or surrounding whitespace."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in_progress",
+              "done"
+            ]
+          }
+        }
+      },
+      "ProjectPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{0,128}$"
+          }
+        }
+      },
+      "WorkPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/Work"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{0,128}$"
+          }
+        }
+      }
+    }
+  }
+}

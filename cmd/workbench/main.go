@@ -21,6 +21,7 @@ import (
 	"team-workbench-bot/internal/intake"
 	"team-workbench-bot/internal/model"
 	"team-workbench-bot/internal/web"
+	"team-workbench-bot/internal/workbenchapi"
 )
 
 type Config struct {
@@ -39,7 +40,11 @@ type Config struct {
 		Model  string   `json:"model"`
 		Redact []string `json:"redact"`
 	} `json:"claude"`
-	Projects []core.Project `json:"projects"`
+	Projects          []core.Project `json:"projects"`
+	WorkbenchProvider *struct {
+		Origin   string   `json:"origin"`
+		Projects []string `json:"projects"`
+	} `json:"workbench_provider"`
 }
 type oauth struct{ client *feishu.Client }
 
@@ -136,12 +141,30 @@ func run(ctx context.Context) error {
 		}
 		extractor = model.Claude{Base: c.Claude.Base, Model: c.Claude.Model, Token: token, Extra: extra}
 	}
+	var queries *intake.WorkbenchQueries
+	if p := c.WorkbenchProvider; p != nil {
+		if len(p.Projects) == 0 {
+			return errors.New("workbench provider requires an explicit project list")
+		}
+		seen := map[string]bool{}
+		for _, id := range p.Projects {
+			if _, ok := service.Project(id); !ok || seen[id] {
+				return errors.New("workbench provider has unknown or duplicate projects")
+			}
+			seen[id] = true
+		}
+		provider, err := workbenchapi.New(p.Origin, secret("WORKBENCH_PROVIDER_TOKEN"))
+		if err != nil {
+			return err
+		}
+		queries = &intake.WorkbenchQueries{Provider: provider, AppID: c.Feishu.AppID, ProjectIDs: p.Projects}
+	}
 	h := (&web.App{Core: service, OAuth: oauth{client}, Tenant: c.Tenant, Secret: []byte(key), SecureCookie: true, FrontendDir: os.Getenv("WORKBENCH_FRONTEND_DIR")}).Handler()
 	server := http.Server{Addr: c.Listen, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
 	errc := make(chan error, 2)
 	go func() { slog.Info("http_listening", "address", c.Listen); errc <- server.ListenAndServe() }()
 	if c.Feishu.EnableBot {
-		bot := &intake.Bot{Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
+		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
 		go func() {
 			errc <- client.Run(ctx, feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card})
 		}()
