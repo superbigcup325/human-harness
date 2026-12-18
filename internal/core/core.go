@@ -30,6 +30,7 @@ type Project struct {
 	Leads           []string `json:"leads"`
 	ListenAll       bool     `json:"listen_all"`
 	NoExternalModel bool     `json:"no_external_model"`
+	SummaryHistory  bool     `json:"summary_history"`
 }
 type MembershipCheck func(context.Context, string, string) (bool, error)
 type Service struct {

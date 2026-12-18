@@ -15,12 +15,19 @@ type DiscussionSource struct {
 	Tenant, Chat, Message, Reply, Root string
 }
 type DiscussionNotes struct {
-	Decisions []string `json:"decisions"`
-	Open      []string `json:"open"`
-	Actions   []string `json:"actions"`
+	Decisions []string           `json:"decisions"`
+	Open      []string           `json:"open"`
+	Actions   []string           `json:"actions"`
+	History   *DiscussionHistory `json:"history,omitempty"`
 }
 
 const submittedTextScope = "submitted-text-v1"
+const historyScope = "bounded-history-v1"
+
+type DiscussionHistory struct {
+	Thread   string   `json:"thread,omitempty"`
+	Messages []string `json:"messages"`
+}
 
 type Discussion struct {
 	ID, Project, Owner, Scope string
@@ -59,10 +66,13 @@ func scanDiscussion(row interface{ Scan(...any) error }) (Discussion, error) {
 		return Discussion{}, ErrMissing
 	}
 	if err == nil {
-		if d.Scope != submittedTextScope {
+		if d.Scope != submittedTextScope && d.Scope != historyScope {
 			return Discussion{}, ErrInvalid
 		}
 		err = json.Unmarshal([]byte(notes), &d.Notes)
+		if err == nil && (d.Scope == historyScope) != (d.Notes.History != nil) {
+			err = ErrInvalid
+		}
 	}
 	return d, err
 }
@@ -99,12 +109,19 @@ func (s *Service) SaveDiscussion(ctx context.Context, actor, project string, src
 			}
 		}
 	}
+	scope := submittedTextScope
+	if notes.History != nil {
+		scope = historyScope
+		if len(notes.History.Messages) == 0 || len(notes.History.Messages) > 30 {
+			return Discussion{}, ErrInvalid
+		}
+	}
 	id, err := token()
 	if err != nil {
 		return Discussion{}, err
 	}
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO discussion_summaries(id,project,owner,tenant,chat,message,reply,root,scope,notes)
-    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant,chat,message) DO NOTHING`, id, project, actor, src.Tenant, src.Chat, src.Message, src.Reply, src.Root, submittedTextScope, encode(notes))
+    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant,chat,message) DO NOTHING`, id, project, actor, src.Tenant, src.Chat, src.Message, src.Reply, src.Root, scope, encode(notes))
 	if err != nil {
 		return Discussion{}, err
 	}
@@ -198,14 +215,24 @@ func (s *Service) auditDiscussion(ctx context.Context, tx *sql.Tx, draft Draft, 
 	if action < 1 || action > len(notes.Actions) {
 		return ErrInvalid
 	}
-	text := fmt.Sprintf("讨论总结 %s / 行动 %d：%s\n来源消息：%s（仅本次主动提供的文字）。", id, action, notes.Actions[action-1], message)
-	if reply != "" {
-		text += "\n引用消息：" + reply + "（未读取正文）。"
+	text := fmt.Sprintf("讨论总结 %s / 行动 %d：%s\n触发消息：%s。", id, action, notes.Actions[action-1], message)
+	if h := notes.History; h != nil {
+		text += "\n按需读取的消息：" + strings.Join(h.Messages, "、") + "。"
+		if h.Thread != "" {
+			text += "\n回到原话题查看：@Bot /summary show " + id
+		} else {
+			text += "\n回到来源群查看：@Bot /summary show " + id
+		}
+	} else {
+		text += "仅本次主动提供的文字。"
+		if reply != "" {
+			text += "\n引用消息：" + reply + "（未读取正文）。"
+		}
+		if root != "" {
+			text += "\n话题根消息：" + root + "（未读取正文）。"
+		}
+		text += "\n回到来源群查看：@Bot /summary show " + id
 	}
-	if root != "" {
-		text += "\n话题根消息：" + root + "（未读取正文）。"
-	}
-	text += "\n回到来源群查看：@Bot /summary show " + id
 	_, err = tx.ExecContext(ctx, "INSERT INTO records(ticket_id,kind,actor,at,text,source) VALUES(?,?,?,?,?,?)", ticket, "discussion", draft.Owner, at, text, encode(draft.Source))
 	return err
 }

@@ -16,7 +16,7 @@ Draft tickets in Feishu or create them manually in the web workbench. Both paths
 
 ## Feishu discussion summaries and durable intake
 
-In a bound project group, use `@Bot /summary DISCUSSION_TEXT` to summarize text you explicitly provide. Turn an action item into a draft, then confirm before it becomes a new ticket or an addition to one. The bot does not read group history. Optional durable intake encrypts authorized events before acknowledging them. It does not process reaction triggers or require permission to read group history. See the [usage and recovery guide (Chinese)](docs/feishu-discussion-inbox.md).
+In a bound project group with `summary_history: true`, use `@Bot /summary` to summarize the current topic or recent group messages on demand. Adding text after the command summarizes only that text. Turn an action item into a draft, then confirm before it becomes a new ticket or an addition to one. The bot does not collect history in the background. On-demand history requires a separate Feishu grant; durable intake itself does not require it and does not process reaction triggers. See the [usage and recovery guide (Chinese)](docs/feishu-discussion-inbox.md).
 
 ## Connecting another workbench (optional)
 

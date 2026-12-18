@@ -164,3 +164,13 @@ func Summarize(ctx context.Context, adapter Adapter, allowModel bool, input stri
 	}
 	return sel.notes(lines)
 }
+
+// HistorySummaryExcerpt rejects malformed or suspicious historical input
+// message by message, so an unrelated bad message does not block the group.
+func HistorySummaryExcerpt(input string) string {
+	lines, err := excerptLines(Redact(input, nil))
+	if err != nil {
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}

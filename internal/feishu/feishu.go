@@ -44,9 +44,9 @@ type Identity struct {
 }
 
 type Message struct {
-	OccurredAt                                                                             time.Time
-	EventID, MessageID, ChatID, ChatType, SenderOpenID, TenantKey, Text, ReplyToID, RootID string
-	MentionOpenIDs                                                                         []string
+	OccurredAt                                                                                       time.Time
+	EventID, MessageID, ChatID, ChatType, SenderOpenID, TenantKey, Text, ReplyToID, RootID, ThreadID string
+	MentionOpenIDs                                                                                   []string
 }
 
 type Reaction struct {
@@ -309,7 +309,7 @@ func (c *Client) SendText(ctx context.Context, chatID, text string) error {
 	return c.send(ctx, chatID, "text", map[string]string{"text": text})
 }
 
-func (c *Client) SendCard(ctx context.Context, chatID string, card Card) error {
+func cardPayload(card Card) map[string]any {
 	elements := []any{
 		map[string]any{"tag": "div", "text": map[string]string{"tag": "plain_text", "content": card.Text}},
 	}
@@ -330,7 +330,11 @@ func (c *Client) SendCard(ctx context.Context, chatID string, card Card) error {
 			"title": map[string]string{"tag": "plain_text", "content": card.Title},
 		}
 	}
-	return c.send(ctx, chatID, "interactive", payload)
+	return payload
+}
+
+func (c *Client) SendCard(ctx context.Context, chatID string, card Card) error {
+	return c.send(ctx, chatID, "interactive", cardPayload(card))
 }
 
 func (c *Client) send(ctx context.Context, chatID, typ string, content any) error {

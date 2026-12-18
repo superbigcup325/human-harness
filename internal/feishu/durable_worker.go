@@ -54,10 +54,10 @@ func (d *durable) prepare(ctx context.Context, l inbox.Lease) (delivery, error) 
 		if d.handlers.Message == nil || d.policy.AllowMessage == nil {
 			return nil, nil
 		}
-		if x.Text == "" || !anchor(x.Parent) || !anchor(x.Root) {
+		if x.Text == "" || !anchor(x.Parent) || !anchor(x.Root) || (x.Thread != "" && !historyID(x.Thread, "omt_")) {
 			return nil, nil
 		}
-		m := Message{EventID: r.EventID, MessageID: r.MessageID, TenantKey: r.TenantKey, SenderOpenID: r.ActorOpenID, ChatType: r.ChatType, ChatID: r.ChatID, OccurredAt: r.OccurredAt, Text: x.Text, ReplyToID: x.Parent, RootID: x.Root}
+		m := Message{EventID: r.EventID, MessageID: r.MessageID, TenantKey: r.TenantKey, SenderOpenID: r.ActorOpenID, ChatType: r.ChatType, ChatID: r.ChatID, OccurredAt: r.OccurredAt, Text: x.Text, ReplyToID: x.Parent, RootID: x.Root, ThreadID: x.Thread}
 		if x.BotMention && d.client.cfg.BotOpenID != "" {
 			m.MentionOpenIDs = []string{d.client.cfg.BotOpenID}
 		}

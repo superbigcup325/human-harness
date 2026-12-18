@@ -56,6 +56,7 @@ type eventInput struct {
 	Text       string   `json:"text,omitempty"`
 	Parent     string   `json:"parent,omitempty"`
 	Root       string   `json:"root,omitempty"`
+	Thread     string   `json:"thread,omitempty"`
 	BotMention bool     `json:"bot_mention,omitempty"`
 	Emoji      string   `json:"emoji,omitempty"`
 }
@@ -115,14 +116,14 @@ func (d *durable) admitMessage(ctx context.Context, m Message) error {
 		return nil
 	}
 	// Optional reply anchors must be opaque Feishu message IDs, not arbitrary text.
-	if len(m.Text) > 12000 || !anchor(m.RootID) || !anchor(m.ReplyToID) {
+	if len(m.Text) > 12000 || !anchor(m.RootID) || !anchor(m.ReplyToID) || (m.ThreadID != "" && !historyID(m.ThreadID, "omt_")) {
 		return errOversizedEvent
 	}
 	text := m.Text
 	if d.policy.ScrubText != nil {
 		text = d.policy.ScrubText(text)
 	}
-	return d.put(ctx, r, eventInput{Receiver: d.receiver(), Text: text, Parent: m.ReplyToID, Root: m.RootID, BotMention: d.client.cfg.BotOpenID != "" && slices.Contains(m.MentionOpenIDs, d.client.cfg.BotOpenID)})
+	return d.put(ctx, r, eventInput{Receiver: d.receiver(), Text: text, Parent: m.ReplyToID, Root: m.RootID, Thread: m.ThreadID, BotMention: d.client.cfg.BotOpenID != "" && slices.Contains(m.MentionOpenIDs, d.client.cfg.BotOpenID)})
 }
 func anchor(s string) bool {
 	if s == "" {

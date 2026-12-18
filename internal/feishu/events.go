@@ -145,7 +145,7 @@ func (c *Client) normalizeMessage(e *larkim.P2MessageReceiveV1) (Message, bool) 
 		OccurredAt: eventTime(value(msg.CreateTime), h.CreateTime),
 		MessageID:  value(msg.MessageId), ChatID: value(msg.ChatId), ChatType: value(msg.ChatType),
 		SenderOpenID: value(sender.SenderId.OpenId), Text: text,
-		ReplyToID: value(msg.ParentId), RootID: value(msg.RootId),
+		ReplyToID: value(msg.ParentId), RootID: value(msg.RootId), ThreadID: value(msg.ThreadId),
 	}
 	if m.MessageID == "" || m.ChatID == "" || m.SenderOpenID == "" || !isText ||
 		(m.ChatType != "group" && m.ChatType != "p2p") {
