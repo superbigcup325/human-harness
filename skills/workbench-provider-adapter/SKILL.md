@@ -17,15 +17,15 @@ Read the current OpenAPI or routes, service-level authorization, user/project ma
 
 Record a path, symbol, test, or documented contract for each conclusion. If no source or contract is available, say what is missing; do not label the interface compatible by guessing.
 
-## Confirm the expected behavior
+## Agree on the behavior before implementation
 
-Before recommending edits, state the caller-visible behavior in one or two concrete examples: who asks, for which project, what returns, and what must not happen. Check that it is clear whether the user wants assessment or implementation, what stays unchanged, and how they will recognize success.
+While clarifying the request, describe what should happen after the change: who triggers it, under what conditions, what they see or receive, and what must stay unchanged. Confirm any consequential assumption about routing, access, fields, or failure behavior with the user before implementing it. Keep inspecting unaffected parts while waiting.
 
-- If an unresolved choice would change the route, authorized audience, visible fields, or acceptance criteria, ask one focused question with concrete options. Keep inspecting unaffected parts; do not implement the disputed behavior until confirmed.
-- If the expected behavior is already clear, don't introduce a confirmation round just for the process. Verify it with a sanitized fixture when possible, then show **expected vs. observed** and the resulting verdict. If a result still needs the user's judgment, show it in the same conversation and ask them to confirm that specific result.
-- Do not treat existing behavior, a passing mock, or silence as approval of a changed requirement. Clearly separate **confirmed expectation**, **observed result**, and **not yet verified**.
+- When a measurable outcome would help decide whether the change meets the request, ask for the target during this same conversation. Ask about the measure and its conditions, not just the number: for example, how many provider calls one lookup may make, or what response time is acceptable under a stated workload. Do not invent a threshold or force a number where an observable example is enough.
+- If the user has already specified the behavior and any relevant target, restate them briefly and proceed without asking again. If a target is still open, label it as proposed or unresolved; do not treat existing behavior, silence, or a passing fixture as agreement.
+- After implementation, compare the observed result against the agreed behavior and targets. A fixture can verify the implementation under test; it cannot replace requirements confirmation or prove behavior in a live tenant.
 
-For example: “When Alice asks for her Android work, query only the Android provider, return only her Android assignments, and make no request to the ops provider. Does that match your expectation?” If the user already specified this, run the equivalent fixture and show the actual rows and provider call counts rather than asking again.
+For example: “When Alice asks for her Android work, should the bot return only her Android assignments and contact only the Android provider? For one page, should we expect exactly one Android provider call and zero Ops calls?”
 
 ## Pick the smallest valid change
 
