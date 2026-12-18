@@ -197,6 +197,9 @@ func run(ctx context.Context) error {
 	go func() { slog.Info("http_listening", "address", c.Listen); errc <- server.ListenAndServe() }()
 	if c.Feishu.EnableBot {
 		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
+		if b := c.Feishu.DirectLab; b != nil {
+			bot.HelpPrivateProject = b.Project
+		}
 		go func() {
 			handlers := feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card}
 			if c.Feishu.DirectLab != nil {

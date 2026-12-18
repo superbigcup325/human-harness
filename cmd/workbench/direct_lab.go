@@ -29,9 +29,9 @@ func restrictLab(h feishu.Handlers, b directLab) feishu.Handlers {
 				return nil
 			}
 			text := strings.TrimSpace(m.Text)
-			dm := m.ChatType == "p2p" && m.ChatID == b.Chat && strings.HasPrefix(text, "/ticket "+b.Project+" ")
+			dm := m.ChatType == "p2p" && m.ChatID == b.Chat && (strings.HasPrefix(text, "/ticket "+b.Project+" ") || text == "/help")
 			group := b.Group != nil && b.Bot != "" && m.ChatType == "group" && m.ChatID == b.Group.Chat && slices.Contains(m.MentionOpenIDs, b.Bot) &&
-				(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects")
+				(strings.HasPrefix(text, "/ticket ") || text == "/work" || text == "/projects" || text == "/help")
 			if !dm && !group {
 				return nil
 			}
