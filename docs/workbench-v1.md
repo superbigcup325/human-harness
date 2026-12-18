@@ -65,3 +65,5 @@ kill "$pid"
 ```
 
 这里应只返回一条自己的工作和下一页游标。参考代码中的 `demo-*` 不是实际账号；真正接入需配置本地项目与真实身份映射。`go test ./internal/workbenchapi ./internal/intake` 包含真实回环 HTTP 与查询边界测试；不接生产租户。机器可读契约见 [workbench-v1.openapi.json](workbench-v1.openapi.json)。
+
+要同时联调 Bot 命令、项目路由和两家模拟工作台，不用申请飞书权限，见[本机 Bot 调试入口](debug-bot.md)。

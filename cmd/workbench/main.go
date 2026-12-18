@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -249,6 +250,13 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if len(os.Args) > 1 && os.Args[1] == "debug-bot" {
+		if err := debugBotCommand(ctx, os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+			slog.Error("bot_debug_stopped", "error", err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "inbox" {
 		cfg, err := load(env("WORKBENCH_CONFIG", "config.json"))
 		if err == nil {
