@@ -38,11 +38,11 @@ type Config struct {
 		DirectLab     *directLab `json:"direct_lab"`
 		InboxPath     string     `json:"inbox_path"`
 	} `json:"feishu"`
-	WB2API *struct {
+	OpenAICompatible *struct {
 		Base   string   `json:"base"`
 		Model  string   `json:"model"`
 		Redact []string `json:"redact"`
-	} `json:"wb2api"`
+	} `json:"openai_compatible"`
 	Claude struct {
 		Base   string   `json:"base"`
 		Model  string   `json:"model"`
@@ -159,13 +159,13 @@ func run(ctx context.Context) error {
 		}
 		return extra, nil
 	}
-	if c.WB2API != nil {
-		extra, err := compileRedactions(c.WB2API.Redact)
+	if c.OpenAICompatible != nil {
+		extra, err := compileRedactions(c.OpenAICompatible.Redact)
 		if err != nil {
 			return err
 		}
 		redactPatterns = extra
-		extractor, err = model.NewWB2API(c.WB2API.Base, secret("WB2API_API_KEY"), c.WB2API.Model, extra)
+		extractor, err = model.NewOpenAICompatible(c.OpenAICompatible.Base, secret("OPENAI_COMPATIBLE_API_KEY"), c.OpenAICompatible.Model, extra)
 		if err != nil {
 			return err
 		}

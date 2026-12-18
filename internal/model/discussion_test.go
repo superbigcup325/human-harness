@@ -10,7 +10,7 @@ import (
 )
 
 // Synthetic HTTP fixture: neither a live model nor a Feishu tenant is involved.
-func TestWB2APISelectsOnlySourceSentences(t *testing.T) {
+func TestOpenAICompatibleSelectsOnlySourceSentences(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -30,7 +30,7 @@ func TestWB2APISelectsOnlySourceSentences(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": `{"decisions":[2],"open":[3],"actions":[4]}`}}}})
 	}))
 	defer server.Close()
-	adapter, err := NewWB2API(server.URL+"/v1", "local", "test", []*regexp.Regexp{regexp.MustCompile("secretcorp")})
+	adapter, err := NewOpenAICompatible(server.URL+"/v1", "local", "test", []*regexp.Regexp{regexp.MustCompile("secretcorp")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestDiscussionRejectsUnfoundedSelections(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": content}}}})
 			}))
 			defer srv.Close()
-			a, err := NewWB2API(srv.URL+"/v1", "local", "test", nil)
+			a, err := NewOpenAICompatible(srv.URL+"/v1", "local", "test", nil)
 			if err != nil {
 				t.Fatal(err)
 			}

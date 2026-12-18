@@ -1,7 +1,9 @@
 package intake
 
 import (
-	"os"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"team-workbench-bot/internal/feishu"
@@ -9,14 +11,21 @@ import (
 	"testing"
 )
 
-func TestRealLocalWB2APIDraft(t *testing.T) {
-	if os.Getenv("HH_TEST_REAL_WB2API") != "1" {
-		t.Skip("explicit local gateway smoke only")
-	}
+func TestCompatibleAPIDraftRequiresConfirmation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Errorf("unexpected model request")
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		content := `{"is_request":true,"fields":{"title":"核验演示清单","description":"逐项核对三条示例","priority":"P2","due":"不限","acceptance":"三个虚拟条目都核对完毕"}}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": content}}}})
+	}))
+	defer srv.Close()
 	im := &replayIM{}
 	allow := true
 	b, s := replayFixture(t, filepath.Join(t.TempDir(), "local.db"), im, &predict{}, &allow)
-	a, err := model.NewWB2API("http://127.0.0.1:8788/v1", os.Getenv("WB2API_API_KEY"), "deepseek-v4.1-flash", nil)
+	a, err := model.NewOpenAICompatible(srv.URL+"/v1", "fixture", "example", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

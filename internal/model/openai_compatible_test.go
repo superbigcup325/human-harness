@@ -11,9 +11,15 @@ import (
 	"team-workbench-bot/internal/core"
 )
 
-func TestWB2APILoopback(t *testing.T) {
-	for _, base := range []string{"http://example.com:8788/v1", "http://localhost:8788/v1", "http://127.0.0.1:8788/v1?x=1", "http://127.0.0.1:8788/other"} {
-		if _, err := NewWB2API(base, "local", "example", nil); err == nil {
+func TestOpenAICompatibleLoopback(t *testing.T) {
+	for _, base := range []string{"https://models.example.invalid/v1", "http://127.0.0.1:12345/v1", "http://[::1]:12345/v1"} {
+		if _, err := NewOpenAICompatible(base, "fixture", "example", nil); err != nil {
+			t.Fatalf("rejected allowed endpoint %q: %v", base, err)
+		}
+	}
+
+	for _, base := range []string{"http://example.com:12345/v1", "http://localhost:12345/v1", "http://127.0.0.1:12345/v1?x=1", "http://127.0.0.1:12345/other"} {
+		if _, err := NewOpenAICompatible(base, "local", "example", nil); err == nil {
 			t.Fatal("accepted invalid endpoint")
 		}
 	}
@@ -31,7 +37,7 @@ func TestWB2APILoopback(t *testing.T) {
 		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"is_request\":true,\"fields\":{\"title\":\"验证工单\",\"priority\":\"P2\"}}"}}]}`)
 	}))
 	defer s.Close()
-	a, err := NewWB2API(s.URL+"/v1", "local", "example", nil)
+	a, err := NewOpenAICompatible(s.URL+"/v1", "local", "example", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +46,7 @@ func TestWB2APILoopback(t *testing.T) {
 		t.Fatalf("decision=%+v err=%v", d, err)
 	}
 }
-func TestWB2APIFailureDoesNotFollowRedirectOrLeakBody(t *testing.T) {
+func TestOpenAICompatibleFailureDoesNotFollowRedirectOrLeakBody(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("unexpected redirect")
 	}))
@@ -51,7 +57,7 @@ func TestWB2APIFailureDoesNotFollowRedirectOrLeakBody(t *testing.T) {
 			w.WriteHeader(code)
 			fmt.Fprint(w, "private gateway detail")
 		}))
-		a, err := NewWB2API(s.URL+"/v1", "local", "example", nil)
+		a, err := NewOpenAICompatible(s.URL+"/v1", "local", "example", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
