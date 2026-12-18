@@ -59,7 +59,7 @@ func qrURL(raw string) bool {
 	return false
 }
 
-func pair(ctx context.Context, dir, name string) error {
+func pair(ctx context.Context, dir, name string, existing *pairingProfile) error {
 	if !filepath.IsAbs(dir) {
 		return errors.New("请使用绝对路径保存扫码会话")
 	}
@@ -73,7 +73,7 @@ func pair(ctx context.Context, dir, name string) error {
 	defer cancel()
 	var qrErr error
 	minimal := false
-	result, err := registration.RegisterApp(ctx, &registration.Options{
+	opts := &registration.Options{
 		Source:     "human-harness-test",
 		CreateOnly: true,
 		AppPreset:  &registration.AppPreset{Name: name, Desc: "独立测试应用，仅用于 Human Harness 工单联调"},
@@ -105,7 +105,16 @@ func pair(ctx context.Context, dir, name string) error {
 			}
 			fmt.Println("QR_READY")
 		},
-	})
+	}
+	if existing != nil {
+		opts.CreateOnly = false
+		opts.AppID = existing.AppID
+		opts.AppPreset = nil
+		opts.Addons = &registration.AppAddons{
+			Scopes: registration.AppAddonsScopes{Tenant: []string{"im:message.group_at_msg:readonly"}},
+		}
+	}
+	result, err := registration.RegisterApp(ctx, opts)
 	if qrErr != nil {
 		return qrErr
 	}
@@ -123,6 +132,9 @@ func pair(ctx context.Context, dir, name string) error {
 		return errors.New("飞书未返回可验证的应用及扫码者身份")
 	}
 	profile := pairingProfile{result.ClientID, result.ClientSecret, result.UserInfo.OpenID, result.UserInfo.TenantBrand}
+	if existing != nil && (profile.AppID != existing.AppID || profile.Owner != existing.Owner) {
+		return errors.New("群权限确认人或应用不是原扫码绑定的测试账号")
+	}
 	data, err := json.Marshal(profile)
 	if err != nil {
 		return err
@@ -143,13 +155,29 @@ func pair(ctx context.Context, dir, name string) error {
 func main() {
 	dir := flag.String("dir", "", "new private session directory")
 	name := flag.String("name", "Human Harness 联调 Bot", "test app name")
+	extend := flag.String("group-grant-from", "", "approved registration directory of the existing test app")
+	fromDM := flag.String("bound-dm-from", "", "existing paired DM directory for binding one authorized test group")
 	bind := flag.Bool("bind", false, "bind the approved owner via Feishu direct message")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	run := func() error { return pair(ctx, *dir, *name) }
-	if *bind {
-		run = func() error { return bindDM(ctx, *dir) }
+	var existing *pairingProfile
+	if *extend != "" {
+		if !filepath.IsAbs(*extend) || *bind || *fromDM != "" {
+			fmt.Fprintln(os.Stderr, "授权来源须为绝对路径，不能与绑定同时运行")
+			os.Exit(1)
+		}
+		raw, _, err := readLocal(*extend, "app-profile.json", 8192)
+		prior := &pairingProfile{}
+		if err != nil || json.Unmarshal(raw, prior) != nil || !strings.HasPrefix(prior.AppID, "cli_") || !strings.HasPrefix(prior.Owner, "ou_") || prior.Brand == "lark" {
+			fmt.Fprintln(os.Stderr, "没有找到已授权的飞书测试应用")
+			os.Exit(1)
+		}
+		existing = prior
+	}
+	run := func() error { return pair(ctx, *dir, *name, existing) }
+	if *bind || *fromDM != "" {
+		run = func() error { return bindConversation(ctx, *dir, *fromDM) }
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

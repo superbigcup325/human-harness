@@ -101,12 +101,13 @@ func load(path string) (Config, error) {
 		return c, errors.New("缺少飞书租户、应用、Bot 身份或项目配置")
 	}
 	if b := c.Feishu.DirectLab; b != nil {
-		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") ||
-			len(c.Projects) != 1 || c.Projects[0].ID != b.Project || c.Projects[0].ChatID != "" || c.Projects[0].Membership != "list" ||
-			len(c.Projects[0].Members) != 1 || c.Projects[0].Members[0] != b.Owner ||
-			!strings.HasPrefix(c.Listen, "127.0.0.1:") {
-			return c, errors.New("飞书私聊测试模式须绑定一个回环监听、独立项目和唯一用户")
+		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") || !strings.HasPrefix(c.Listen, "127.0.0.1:") {
+			return c, errors.New("飞书测试模式须绑定一个回环监听、私聊和唯一用户")
 		}
+		if !validateLabProjects(*b, c.Projects) {
+			return c, errors.New("飞书测试项目与授权会话不一致")
+		}
+		b.Bot = c.Feishu.BotOpenID
 	}
 	for _, p := range c.Projects {
 		if ok, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,48}$`, p.ID); !ok {

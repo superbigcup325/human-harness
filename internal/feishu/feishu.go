@@ -240,6 +240,26 @@ func (c *Client) call(ctx context.Context, method, path, token string, input, ou
 	return nil
 }
 
+// BotOpenID resolves the current application's bot identity without reading people or chats.
+func (c *Client) BotOpenID(ctx context.Context) (string, error) {
+	token, err := c.tenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var response struct {
+		Bot struct {
+			OpenID string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err = c.call(ctx, http.MethodGet, "/open-apis/bot/v3/info", token, nil, &response); err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(response.Bot.OpenID, "ou_") {
+		return "", errors.New("feishu: bot identity not available")
+	}
+	return response.Bot.OpenID, nil
+}
+
 func (c *Client) tenantToken(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

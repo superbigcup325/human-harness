@@ -39,12 +39,21 @@ func val(s *string) string {
 }
 
 func bindRequest(event *larkim.P2MessageReceiveV1, app, owner, code string) (dmBinding, bool) {
+	return scopedBindRequest(event, app, owner, code, "", "")
+}
+
+func scopedBindRequest(event *larkim.P2MessageReceiveV1, app, owner, code, tenant, bot string) (dmBinding, bool) {
+	kind, command := "p2p", "/bind"
+	if bot != "" {
+		kind, command = "group", "/bind-group"
+	}
+
 	if code == "" || owner == "" || event == nil || event.EventV2Base == nil || event.EventV2Base.Header == nil || event.Event == nil || event.Event.Sender == nil || event.Event.Message == nil {
 		return dmBinding{}, false
 	}
 	h, s, m := event.EventV2Base.Header, event.Event.Sender, event.Event.Message
-	if h.AppID != app || h.TenantKey == "" || h.EventID == "" || s.SenderId == nil || val(s.SenderType) != "user" || val(s.SenderId.OpenId) != owner ||
-		(val(s.TenantKey) != "" && val(s.TenantKey) != h.TenantKey) || val(m.ChatType) != "p2p" || val(m.MessageType) != "text" || !strings.HasPrefix(val(m.ChatId), "oc_") {
+	if h.AppID != app || h.TenantKey == "" || h.EventID == "" || (tenant != "" && h.TenantKey != tenant) || s.SenderId == nil || val(s.SenderType) != "user" || val(s.SenderId.OpenId) != owner ||
+		(val(s.TenantKey) != "" && val(s.TenantKey) != h.TenantKey) || val(m.ChatType) != kind || val(m.MessageType) != "text" || !strings.HasPrefix(val(m.ChatId), "oc_") {
 		return dmBinding{}, false
 	}
 	var text struct {
@@ -53,8 +62,22 @@ func bindRequest(event *larkim.P2MessageReceiveV1, app, owner, code string) (dmB
 	if json.Unmarshal([]byte(val(m.Content)), &text) != nil {
 		return dmBinding{}, false
 	}
-	a := strings.Fields(text.Text)
-	if len(a) != 2 || a[0] != "/bind" || subtle.ConstantTimeCompare([]byte(a[1]), []byte(code)) != 1 {
+	input := strings.TrimSpace(text.Text)
+	if bot != "" {
+		tag := ""
+		for _, m := range m.Mentions {
+			if m != nil && m.Id != nil && val(m.Id.OpenId) == bot && val(m.Key) != "" {
+				tag = val(m.Key)
+				break
+			}
+		}
+		if tag == "" || !strings.HasPrefix(input, tag+" ") {
+			return dmBinding{}, false
+		}
+		input = strings.TrimSpace(strings.TrimPrefix(input, tag))
+	}
+	a := strings.Fields(input)
+	if len(a) != 2 || a[0] != command || subtle.ConstantTimeCompare([]byte(a[1]), []byte(code)) != 1 {
 		return dmBinding{}, false
 	}
 	return dmBinding{h.TenantKey, owner, val(m.ChatId)}, true
@@ -70,7 +93,12 @@ func readLocal(dir, name string, limit int64) ([]byte, os.FileInfo, error) {
 	return b, fi, err
 }
 
-func bindDM(ctx context.Context, dir string) error {
+func bindConversation(ctx context.Context, dir, ownerDMPath string) error {
+	file, marker, message := "dm-binding.json", "DM", "Human Harness 测试私聊已绑定。此应用还没有绑定任何群。"
+	if ownerDMPath != "" {
+		file, marker, message = "group-binding.json", "GROUP", "Human Harness 测试群已绑定；仅处理测试账号主动 @Bot 提交的虚拟工单。"
+	}
+
 	if !filepath.IsAbs(dir) {
 		return errors.New("请输入绝对会话目录")
 	}
@@ -78,7 +106,7 @@ func bindDM(ctx context.Context, dir string) error {
 	if err != nil || !d.IsDir() || d.Mode().Perm() != 0700 {
 		return errors.New("绑定需要独立私有会话目录")
 	}
-	if _, err = os.Lstat(filepath.Join(dir, "dm-binding.json")); !os.IsNotExist(err) {
+	if _, err = os.Lstat(filepath.Join(dir, file)); !os.IsNotExist(err) {
 		return errors.New("本会话已经绑定，不覆盖")
 	}
 	b, _, err := readLocal(dir, "app-profile.json", 8192)
@@ -107,13 +135,34 @@ func bindDM(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	var tenant, bot string
+	if ownerDMPath != "" {
+		if !filepath.IsAbs(ownerDMPath) {
+			return errors.New("私聊授权来源须是绝对路径")
+		}
+		appRaw, _, e := readLocal(ownerDMPath, "app-profile.json", 8192)
+		var old pairingProfile
+		if e != nil || json.Unmarshal(appRaw, &old) != nil || old.Owner != p.Owner || old.AppID != p.AppID {
+			return errors.New("群绑定必须使用原私聊已绑定的应用和用户")
+		}
+		raw, _, e := readLocal(ownerDMPath, "dm-binding.json", 8192)
+		var oldDM dmBinding
+		if e != nil || json.Unmarshal(raw, &oldDM) != nil || oldDM.User != p.Owner || oldDM.Tenant == "" {
+			return errors.New("未找到原私聊的绑定记录")
+		}
+		tenant = oldDM.Tenant
+		bot, err = c.BotOpenID(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	done := make(chan error, 1)
 	var mu sync.Mutex
 	complete := false
 	dpt := dispatcher.NewEventDispatcher("", "")
 	dpt.InitConfig(func(c *larkcore.Config) { c.Logger = silentLogger{} })
 	dpt.OnP2MessageReceiveV1(func(eventCtx context.Context, e *larkim.P2MessageReceiveV1) error {
-		order, ok := bindRequest(e, p.AppID, p.Owner, code)
+		order, ok := scopedBindRequest(e, p.AppID, p.Owner, code, tenant, bot)
 		if !ok {
 			return nil
 		}
@@ -124,7 +173,7 @@ func bindDM(ctx context.Context, dir string) error {
 		}
 		data, err := json.Marshal(order)
 		if err == nil {
-			err = writePrivate(dir, "dm-binding.json", data)
+			err = writePrivate(dir, file, data)
 		}
 		if err != nil {
 			return errors.New("绑定未能写入本机")
@@ -133,7 +182,7 @@ func bindDM(ctx context.Context, dir string) error {
 		_ = os.Remove(filepath.Join(dir, "bind-code"))
 		sendCtx, stop := context.WithTimeout(eventCtx, 8*time.Second)
 		defer stop()
-		if c.SendText(sendCtx, order.Chat, "Human Harness 测试私聊已绑定。此应用还没有绑定任何群。") != nil {
+		if c.SendText(sendCtx, order.Chat, message) != nil {
 			fmt.Fprintln(os.Stderr, "绑定已写入本机，但飞书回执发送失败")
 		}
 		done <- nil
@@ -142,10 +191,10 @@ func bindDM(ctx context.Context, dir string) error {
 	w := larkws.NewClient(p.AppID, p.AppSecret, larkws.WithEventHandler(dpt), larkws.WithLogger(silentLogger{}))
 	wsErr := make(chan error, 1)
 	go func() { wsErr <- w.Start(ctx) }()
-	fmt.Println("DM_BIND_WAITING")
+	fmt.Println(marker + "_BIND_WAITING")
 	select {
 	case <-done:
-		fmt.Println("DM_BOUND")
+		fmt.Println(marker + "_BOUND")
 		return nil
 	case <-wsErr:
 		return errors.New("飞书长连接未建立，请核对应用发布状态和长连接订阅")
