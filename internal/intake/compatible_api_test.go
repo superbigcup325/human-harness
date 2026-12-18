@@ -19,6 +19,15 @@ func TestCompatibleAPIDraftRequiresConfirmation(t *testing.T) {
 			return
 		}
 		content := `{"is_request":true,"fields":{"title":"核验演示清单","description":"逐项核对三条示例","priority":"P2","due":"不限","acceptance":"三个虚拟条目都核对完毕"}}`
+		var req struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("invalid fixture request")
+		}
+		if req.MaxTokens == 96 {
+			content = `{"intent":"draft"}`
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": content}}}})
 	}))
 	defer srv.Close()

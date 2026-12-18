@@ -61,10 +61,6 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 	if Suspicious(input) {
 		return d, errors.New("该内容不能自动处理，请用网页手动建单")
 	}
-	endpoint, e := validEndpoint(c.Base)
-	if e != nil || c.Token == "" || c.Model == "" {
-		return d, errors.New("模型未配置")
-	}
 	if len(input) > 12000 {
 		return d, errors.New("消息过长")
 	}
@@ -82,7 +78,22 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 	}
 	schema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"is_request", "fields"}, "properties": map[string]any{"is_request": map[string]string{"type": "boolean"}, "fields": map[string]any{"type": "object", "properties": props, "required": fields, "additionalProperties": false}}}
 
-	body, _ := json.Marshal(map[string]any{"model": c.Model, "max_tokens": 1300, "system": draftInstruction, "messages": []map[string]string{{"role": "user", "content": string(raw)}}, "output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": schema}}})
+	rawReply, err := c.structuredReply(ctx, draftInstruction, string(raw), schema, 1300)
+	if err != nil {
+		return d, err
+	}
+	if json.Unmarshal([]byte(rawReply), &d) != nil {
+		return Decision{}, errors.New("模型输出无法解析")
+	}
+	return d, nil
+}
+
+func (c Claude) structuredReply(ctx context.Context, system, input string, schema map[string]any, maxTokens int) (string, error) {
+	endpoint, e := validEndpoint(c.Base)
+	if e != nil || c.Token == "" || c.Model == "" {
+		return "", errors.New("模型未配置")
+	}
+	body, _ := json.Marshal(map[string]any{"model": c.Model, "max_tokens": maxTokens, "system": system, "messages": []map[string]string{{"role": "user", "content": input}}, "output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": schema}}})
 	client := c.Client
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -93,13 +104,13 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return d, ctx.Err()
+				return "", ctx.Err()
 			case <-time.After(300 * time.Millisecond):
 			}
 		}
 		req, e := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if e != nil {
-			return d, e
+			return "", e
 		}
 		req.Header.Set("content-type", "application/json")
 		req.Header.Set("x-api-key", c.Token)
@@ -109,12 +120,12 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 			if attempt == 0 {
 				continue
 			}
-			return d, errors.New("模型连接失败")
+			return "", errors.New("模型连接失败")
 		}
 		bs, e := io.ReadAll(io.LimitReader(res.Body, 128<<10))
 		res.Body.Close()
 		if e != nil {
-			return d, errors.New("模型响应读取失败")
+			return "", errors.New("模型响应读取失败")
 		}
 		if res.StatusCode == 429 || res.StatusCode >= 500 {
 			if attempt == 0 {
@@ -122,7 +133,7 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 			}
 		}
 		if res.StatusCode != 200 {
-			return d, fmt.Errorf("模型请求失败（%d）", res.StatusCode)
+			return "", fmt.Errorf("模型请求失败（%d）", res.StatusCode)
 		}
 		var result struct {
 			Content []struct{ Type, Text string }
@@ -133,18 +144,15 @@ func (c Claude) Extract(ctx context.Context, input string, previous core.Fields)
 			}
 		}
 		if e = json.Unmarshal(bs, &result); e != nil || result.Stop == "refusal" || result.Stop == "max_tokens" {
-			return d, errors.New("模型未返回完整草稿")
+			return "", errors.New("模型未返回完整结果")
 		}
 		for _, b := range result.Content {
 			if b.Type == "text" {
-				if json.Unmarshal([]byte(b.Text), &d) != nil {
-					return Decision{}, errors.New("模型输出无法解析")
-				}
 				slog.Info("model_usage", "input_tokens", result.Usage.Input, "output_tokens", result.Usage.Output)
-				return d, nil
+				return b.Text, nil
 			}
 		}
-		return d, errors.New("模型未返回文本")
+		return "", errors.New("模型未返回文本")
 	}
-	return d, errors.New("模型暂不可用")
+	return "", errors.New("模型暂不可用")
 }

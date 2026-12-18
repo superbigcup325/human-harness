@@ -26,7 +26,8 @@ type Bot struct {
 	HelpPrivateProject                       string // Optional narrowed command example for an isolated runner.
 	Tenant, OpenID, PublicURL, ReactionEmoji string
 	// MVP has one worker. Serialize drafts and keep side effects out of model code.
-	mu sync.Mutex
+	mu      sync.Mutex
+	choices intentChoices
 }
 
 func (b *Bot) trusted(tenant, actor string) bool {
@@ -111,6 +112,19 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 			vis := b.Core.Visible(ctx, m.SenderOpenID)
 			if len(vis) == 1 {
 				p, ok = vis[0], true
+			} else if len(vis) > 1 && !forced && !strings.HasPrefix(text, "/") {
+				allow := true
+				for _, project := range vis {
+					if project.NoExternalModel {
+						allow = false
+						break
+					}
+				}
+				if allow {
+					if handled, err := b.recognizeIntent(ctx, m, vis[0]); handled || err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if !ok {
@@ -128,6 +142,12 @@ func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error 
 	}
 	if !ok || (draft.ID != "" && draft.ProjectID != p.ID) {
 		return nil
+	}
+	natural := !cmd && !forced && draft.ID == "" && !strings.HasPrefix(text, "/")
+	if natural && (m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID)) {
+		if handled, err := b.recognizeIntent(ctx, m, p); handled || err != nil {
+			return err
+		}
 	}
 	return b.extractDraft(ctx, m, p, draft, text, forced || cmd || m.ChatType == "p2p" || contains(m.MentionOpenIDs, b.OpenID))
 }
@@ -184,13 +204,14 @@ func (b *Bot) resumeReply(ctx context.Context, m feishu.Message) (bool, error) {
 			return true, nil
 		}
 	}
-	if err := b.sendPrompt(ctx, m.ChatID, draft); err != nil {
+	if err := b.sendPrompt(ctx, m, draft); err != nil {
 		return true, err
 	}
 	return true, b.Core.MarkFeishuReplySent(ctx, draft, m.MessageID)
 }
 
-func (b *Bot) sendPrompt(ctx context.Context, chat string, draft core.Draft) error {
+func (b *Bot) sendPrompt(ctx context.Context, m feishu.Message, draft core.Draft) error {
+	chat := m.ChatID
 	if missing := draft.Fields.Missing(); len(missing) > 0 {
 		return b.IM.SendText(ctx, chat, "还缺："+strings.Join(missing, "、")+"。请直接回复你刚才的那条消息补充；也可在网页打开草稿："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+draft.ID)
 	}
@@ -215,7 +236,7 @@ func (b *Bot) sendPrompt(ctx context.Context, chat string, draft core.Draft) err
 	}
 	// Full draft and edits are available in the authenticated workbench; only owner can confirm.
 	text += "\n查看或改字段：" + strings.TrimRight(b.PublicURL, "/") + "/draft/" + draft.ID
-	return b.IM.SendCard(ctx, chat, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
+	return b.sendContextCard(ctx, m, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
 }
 func clip(s string, n int) string {
 	r := []rune(s)
@@ -255,6 +276,9 @@ func (b *Bot) Reaction(ctx context.Context, r feishu.Reaction) error {
 func (b *Bot) Card(ctx context.Context, v feishu.CardAction) (string, error) {
 	if !b.trusted(v.TenantKey, v.OperatorOpenID) {
 		return "没有操作权限", nil
+	}
+	if v.Value["kind"] == "intent-choice" {
+		return b.selectIntent(ctx, v)
 	}
 	if v.Value["kind"] == "discussion-draft" {
 		return b.discussionAction(ctx, v)

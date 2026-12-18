@@ -6,6 +6,8 @@ Draft tickets in Feishu or create them manually in the web workbench. Both paths
 
 ## Example workflows
 
+In a project group, use a real mention and ask naturally, for example, “@Bot What did we decide?” or “@Bot Draft a ticket for that Android export bug.” See the [intent workflow](docs/intent-workflow.md). Slash commands still work.
+
 - **Capture a bug while it is being discussed.** In the project group, send `@Bot /ticket The export button does nothing on Android`. Add reproduction steps and acceptance criteria to the draft. If there is a matching open ticket, confirm an append instead of creating a duplicate.
 - **Turn a planning thread into follow-up work.** With on-demand history enabled, send `@Bot /summary` in the thread. Review what was decided and what is still open, select one action, then complete and confirm its draft.
 - **Check what you own before stand-up.** DM the bot with `/work` to see assigned work, or `/projects` to see accessible projects. Both use the configured external workbench, without posting personal results to a group.
