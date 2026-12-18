@@ -59,8 +59,16 @@ type Result struct {
 type Reader interface {
 	Query(context.Context, Operation, Request) (Result, error)
 }
+
+// Paths selects the two fixed read-only operations. Empty fields use the v1 defaults.
+type Paths struct {
+	Projects string `json:"projects"`
+	Work     string `json:"work"`
+}
+
 type Client struct {
 	origin, token string
+	routes        Paths
 	http          *http.Client
 }
 
@@ -73,9 +81,28 @@ func singleLine(s string, max int) bool {
 	return s != "" && strings.TrimSpace(s) == s && utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && !strings.ContainsAny(s, "\u2028\u2029") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-// HTTPS only, except a numeric loopback address for a local template. Pin the
-// destination for the lifetime of the client and never forward auth on redirect.
+// New constructs a client using the canonical Workbench v1 routes.
 func New(origin, token string) (*Client, error) {
+	return NewWithRoutes(origin, token, "", Paths{})
+}
+
+var staticPath = regexp.MustCompile(`^/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$`)
+
+func validStaticPath(path string) bool {
+	if !staticPath.MatchString(path) {
+		return false
+	}
+	for _, part := range strings.Split(path[1:], "/") {
+		if part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// NewWithRoutes prepends the optional static prefix to each operation path.
+// HTTPS only, except numeric loopback HTTP. Auth is never forwarded on redirects.
+func NewWithRoutes(origin, token, prefix string, paths Paths) (*Client, error) {
 	u, e := url.Parse(origin)
 	if e != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || strings.Contains(origin, "#") || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
 		return nil, errors.New("workbench provider: invalid origin")
@@ -86,7 +113,27 @@ func New(origin, token string) (*Client, error) {
 	if len(token) < 32 || strings.IndexFunc(token, func(r rune) bool { return r <= 32 || r >= 127 }) >= 0 {
 		return nil, errors.New("workbench provider: missing or invalid dedicated token")
 	}
-	return &Client{origin: u.Scheme + "://" + u.Host, token: token, http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	if prefix != "" && !validStaticPath(prefix) {
+		return nil, errors.New("workbench provider: invalid path_prefix")
+	}
+	if paths.Projects == "" {
+		paths.Projects = "/workbench/v1/projects"
+	}
+	if paths.Work == "" {
+		paths.Work = "/workbench/v1/work"
+	}
+	if !validStaticPath(paths.Projects) {
+		return nil, errors.New("workbench provider: invalid paths.projects")
+	}
+	if !validStaticPath(paths.Work) {
+		return nil, errors.New("workbench provider: invalid paths.work")
+	}
+	if paths.Projects == paths.Work {
+		return nil, errors.New("workbench provider: routes must differ")
+	}
+	paths.Projects = prefix + paths.Projects
+	paths.Work = prefix + paths.Work
+	return &Client{routes: paths, origin: u.Scheme + "://" + u.Host, token: token, http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 type page[T any] struct {
@@ -131,7 +178,11 @@ func (c *Client) Query(ctx context.Context, op Operation, q Request) (Result, er
 	if len(body) > 32<<10 {
 		return empty, failure(FailureQuery, "provider request too large")
 	}
-	req, e := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/workbench/v1/"+string(op), bytes.NewReader(body))
+	route := c.routes.Work
+	if op == Projects {
+		route = c.routes.Projects
+	}
+	req, e := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+route, bytes.NewReader(body))
 	if e != nil {
 		return empty, failure(FailureQuery, "invalid provider request")
 	}

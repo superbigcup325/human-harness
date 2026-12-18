@@ -125,7 +125,7 @@ func privateQueryIntent(command string) func(*Bot, context.Context, intentInvoca
 	return func(b *Bot, ctx context.Context, x intentInvocation) error {
 		m := x.message
 		m.Text = command
-		_, err := b.queryWorkbench(ctx, m, false)
+		_, err := b.queryWorkbenchIntent(ctx, m, false, x.message.Text)
 		return err
 	}
 }

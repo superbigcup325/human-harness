@@ -16,11 +16,16 @@ type WorkbenchQueries struct {
 	Provider   workbenchapi.Reader
 	AppID      string
 	ProjectIDs []string
+	directory  *projectDirectory
 }
 
 // queryWorkbench consumes only these two reserved commands; it never falls
 // through to draft creation or model extraction, even on malformed input.
 func (b *Bot) queryWorkbench(ctx context.Context, m feishu.Message, forced bool) (bool, error) {
+	return b.queryWorkbenchIntent(ctx, m, forced, "")
+}
+
+func (b *Bot) queryWorkbenchIntent(ctx context.Context, m feishu.Message, forced bool, hint string) (bool, error) {
 	args := strings.Fields(m.Text)
 	if len(args) == 0 || args[0] != "/projects" && args[0] != "/work" {
 		return false, nil
@@ -45,6 +50,9 @@ func (b *Bot) queryWorkbench(ctx context.Context, m feishu.Message, forced bool)
 		return send("尚未接入工作台查询服务。")
 	}
 	q := b.Queries
+	if q.directory != nil {
+		return send(b.routedQuery(ctx, m, args, hint))
+	}
 	cursor := ""
 	if len(args) > 2 || len(args) == 2 && !workbenchapi.ValidCursor(args[1]) {
 		return send("用法：" + args[0] + " [上一页返回的游标]")
@@ -72,29 +80,39 @@ func (b *Bot) queryWorkbench(ctx context.Context, m feishu.Message, forced bool)
 	if e != nil {
 		return send(workbenchQueryFailure(args[0], cursor != "", e))
 	}
+	return send(renderWorkbenchPage(op, p, args[0], ""))
+}
+
+func renderWorkbenchPage(op workbenchapi.Operation, p workbenchapi.Result, command, localID string) string {
 	lines := []string{}
 	if op == workbenchapi.Projects {
 		for _, x := range p.Projects {
+			if localID != "" {
+				x.ID = localID
+			}
 			lines = append(lines, fmt.Sprintf("%s · %s", x.ID, x.Name))
 		}
 		if len(lines) == 0 {
-			return send("没有可查看的项目。")
+			return "没有可查看的项目。"
 		}
 		lines = append([]string{"可查看的项目："}, lines...)
 	} else {
 		labels := map[string]string{"todo": "待处理", "in_progress": "进行中", "done": "已完成"}
 		for _, x := range p.Work {
+			if localID != "" {
+				x.Project = localID
+			}
 			lines = append(lines, fmt.Sprintf("[%s] %s · %s · %s", x.Project, x.ID, x.Title, labels[x.Status]))
 		}
 		if len(lines) == 0 {
-			return send("没有指派给你的工作。")
+			return "没有指派给你的工作。"
 		}
 		lines = append([]string{"指派给你的工作："}, lines...)
 	}
 	if p.Next != "" {
-		lines = append(lines, "下一页："+args[0]+" "+p.Next)
+		lines = append(lines, "下一页："+command+" "+p.Next)
 	}
-	return send(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }
 
 // workbenchQueryFailure translates trusted categories, never the provider body.

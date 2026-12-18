@@ -23,10 +23,10 @@ To turn a discussion into a ticket, select an action on the summary card, comple
 | --- | --- |
 | `/help` | Shows the commands available in DMs. |
 | `/ticket PROJECT_ID DESCRIPTION` | Drafts a ticket in the specified project. |
-| `/projects` | Lists projects you can access through the configured workbench provider. |
-| `/work` | Lists work assigned to you through the configured provider. |
-| `/projects CURSOR` or `/work CURSOR` | Continues the same query with the cursor returned on the previous page. |
+| `/projects` | Lists your locally accessible projects with a workbench binding, without calling a provider. |
+| `/projects PROJECT_ID [CURSOR]` | Looks up that project on its configured provider. |
+| `/work [PROJECT_ID] [CURSOR]` | Lists your assigned work for one project. You can omit the ID if only one project is available. |
 
-The last three entries require a [read-only workbench provider](workbench-v1.md). These queries are DM-only.
+These [read-only workbench queries](workbench-v1.md) are DM-only. Use the local project ID and follow the bot's continuation command for the next page. If your deployment still uses the single `workbench_provider` setting, use `/projects [CURSOR]` or `/work [CURSOR]` as before.
 
 For test setup or operational commands, see [test bot pairing](feishu-pair.md) and [discussion intake and recovery](feishu-discussion-inbox.md).

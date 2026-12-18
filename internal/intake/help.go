@@ -44,7 +44,9 @@ func (b *Bot) helpCommand(ctx context.Context, m feishu.Message, forced bool) (b
 		if b.Model != nil {
 			lines = append(lines, "/ticket "+project+" 内容：提交工单草稿，确认后才建单。")
 		}
-		if b.Queries != nil {
+		if b.Queries != nil && b.Queries.directory != nil {
+			lines = append(lines, "/projects：列出已绑定且你可访问的项目。", "/projects 项目ID：查询该项目。", "/work [项目ID]：查该项目指派给你的工作；多个项目时请指定一个。")
+		} else if b.Queries != nil {
 			lines = append(lines, "/projects：查可见项目。", "/work：查分配给你的工作。")
 		} else {
 			lines = append(lines, "工作台查询未接入，/projects 和 /work 暂不可用。")

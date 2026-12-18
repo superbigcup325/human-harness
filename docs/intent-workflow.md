@@ -8,7 +8,7 @@ Natural language is an alternative to slash commands, not a replacement for them
 | --- | --- |
 | In a project group: “@Bot What did we decide?” | Summarize the current topic or a bounded slice of recent group messages, if history is enabled. |
 | In a project group: “@Bot Draft a ticket for that Android export bug.” | Prepare a draft. If it refers to the current discussion, the bot can pull authorized context when history is enabled. A person still confirms creation or an append. |
-| In a direct message: “What work is assigned to me?” | Run the existing read-only workbench query. The configured provider and project access rules still apply. |
+| In a direct message: “What work is assigned to me?” | In multi-workbench mode, offer the accessible projects without contacting any provider. Naming a local project, e.g. “What is assigned to me in Research Desk?”, selects only that project. The legacy single-provider configuration keeps its original scope. |
 | In a project group: “@Bot Can you follow up on this?” | Offer “Summarize” and “Draft a ticket” without doing either. Only the original requester can choose, once, within five minutes. |
 
 ## Two stages
@@ -24,7 +24,7 @@ Natural requests to the bot in a group require a real mention. Existing explicit
 | --- | --- | --- |
 | Summarize project history | No; direct the requester to the source group | Yes after a real mention, with project opt-in and Feishu permission |
 | Prepare a draft | Yes, for an authorized project; no history reads | Yes, in the bound project; eligible requests may use its history |
-| Query accessible projects or personal assignments | Yes; only through the configured read-only provider | No; redirect the requester to private chat |
+| Query accessible projects or personal assignments | Yes; list local authorized bindings, then query only the selected read-only workbench | No; redirect the requester to private chat |
 | Clarify an ambiguous request | Ask whether they want projects, assignments, or a draft | Offer a one-time summary/draft choice card |
 
 There is one classifier and no per-channel model profile. The host's intent tool catalog binds each recognized intent to a permitted handler based on verified chat type. To add a capability, register its handler only in the allowed conversation types and test both allowed and denied paths. The private draft handler uses only the text provided in that DM and does not call the group-history adapter.

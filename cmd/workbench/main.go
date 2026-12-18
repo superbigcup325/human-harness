@@ -22,7 +22,6 @@ import (
 	"team-workbench-bot/internal/intake"
 	"team-workbench-bot/internal/model"
 	"team-workbench-bot/internal/web"
-	"team-workbench-bot/internal/workbenchapi"
 )
 
 type Config struct {
@@ -48,11 +47,9 @@ type Config struct {
 		Model  string   `json:"model"`
 		Redact []string `json:"redact"`
 	} `json:"claude"`
-	Projects          []core.Project `json:"projects"`
-	WorkbenchProvider *struct {
-		Origin   string   `json:"origin"`
-		Projects []string `json:"projects"`
-	} `json:"workbench_provider"`
+	Projects           []projectConfig           `json:"projects"`
+	WorkbenchProvider  *legacyProvider           `json:"workbench_provider"`
+	WorkbenchProviders map[string]providerConfig `json:"workbench_providers"`
 }
 type oauth struct{ client *feishu.Client }
 
@@ -106,13 +103,13 @@ func load(path string) (Config, error) {
 		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") || !strings.HasPrefix(c.Listen, "127.0.0.1:") {
 			return c, errors.New("飞书测试模式须绑定一个回环监听、私聊和唯一用户")
 		}
-		if !validateLabProjects(*b, c.Projects) {
+		if !validateLabProjects(*b, c.coreProjects()) {
 			return c, errors.New("飞书测试项目与授权会话不一致")
 		}
 		b.Bot = c.Feishu.BotOpenID
 	}
 	for _, p := range c.Projects {
-		if ok, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,48}$`, p.ID); !ok {
+		if !configID.MatchString(p.ID) {
 			return c, fmt.Errorf("项目 ID 格式不合法：%q", p.ID)
 		}
 	}
@@ -141,7 +138,11 @@ func run(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	service, e := core.Open(c.Database, c.Projects, client.IsChatMember)
+	queries, e := c.workbenchQueries(key)
+	if e != nil {
+		return e
+	}
+	service, e := core.Open(c.Database, c.coreProjects(), client.IsChatMember)
 	if e != nil {
 		return e
 	}
@@ -178,24 +179,6 @@ func run(ctx context.Context) error {
 		extractor = model.Claude{Base: c.Claude.Base, Model: c.Claude.Model, Token: token, Extra: extra}
 	}
 
-	var queries *intake.WorkbenchQueries
-	if p := c.WorkbenchProvider; p != nil {
-		if len(p.Projects) == 0 {
-			return errors.New("workbench provider requires an explicit project list")
-		}
-		seen := map[string]bool{}
-		for _, id := range p.Projects {
-			if _, ok := service.Project(id); !ok || seen[id] {
-				return errors.New("workbench provider has unknown or duplicate projects")
-			}
-			seen[id] = true
-		}
-		provider, err := workbenchapi.New(p.Origin, secret("WORKBENCH_PROVIDER_TOKEN"))
-		if err != nil {
-			return err
-		}
-		queries = &intake.WorkbenchQueries{Provider: provider, AppID: c.Feishu.AppID, ProjectIDs: p.Projects}
-	}
 	var durable *inbox.Inbox
 	if c.Feishu.InboxPath != "" {
 		if !c.Feishu.EnableBot {

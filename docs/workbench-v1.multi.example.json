@@ -1,0 +1,63 @@
+{
+  "listen": ":8080",
+  "database": "/data/workbench.db",
+  "public_url": "https://workbench.example.invalid",
+  "tenant": "replace-with-feishu-tenant-key",
+  "feishu": {
+    "app_id": "cli_replace_me",
+    "bot_open_id": "ou_replace_me",
+    "reaction_emoji": "OK",
+    "enable_bot": true
+  },
+  "claude": {
+    "base": "https://api.anthropic.com",
+    "model": "",
+    "redact": []
+  },
+  "projects": [
+    {
+      "id": "ops",
+      "name": "运维",
+      "description": "发布检查与日常运维",
+      "workbench_provider_id": "ops-desk",
+      "workbench_project_id": "operations",
+      "chat_id": "",
+      "membership": "list",
+      "members": [],
+      "leads": [
+        "ou_replace_with_project_lead"
+      ],
+      "listen_all": false,
+      "no_external_model": true
+    },
+    {
+      "id": "research",
+      "name": "研究",
+      "description": "实验安排与复核",
+      "workbench_provider_id": "lab-desk",
+      "chat_id": "",
+      "membership": "list",
+      "members": [],
+      "leads": [
+        "ou_replace_with_project_lead"
+      ],
+      "listen_all": false,
+      "no_external_model": true
+    }
+  ],
+  "workbench_providers": {
+    "ops-desk": {
+      "origin": "https://ops.example.invalid",
+      "token_env": "WORKBENCH_PROVIDER_OPS_TOKEN"
+    },
+    "lab-desk": {
+      "origin": "https://lab.example.invalid",
+      "token_env": "WORKBENCH_PROVIDER_LAB_TOKEN",
+      "path_prefix": "/gateway",
+      "paths": {
+        "projects": "/catalog/projects",
+        "work": "/tasks/assigned"
+      }
+    }
+  }
+}

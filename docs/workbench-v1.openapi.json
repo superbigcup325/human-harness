@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Human Harness Workbench Query Provider",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "description": "The listed paths are the defaults. Deployments can assign a static prefix and custom paths to the two operations; methods, bodies and authorization are unchanged."
   },
   "security": [
     {
