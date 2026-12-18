@@ -2,51 +2,54 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Draft tickets in Feishu or create them manually in the web workbench. Both paths use the same project permissions, duplicate checks, confirmation flow, and audit log. The source is available for noncommercial use under the [PolyForm Noncommercial 1.0.0 license](LICENSE).
+A Feishu bot that turns project discussions into tickets people can review and track. Run the bot on its own, enable the built-in web workbench if you need one, or connect the workbenches your teams already use.
 
-## Example workflows
+## See it in action
 
-In a project group, use a real mention and ask naturally, for example, “@Bot What did we decide?” or “@Bot Draft a ticket for that Android export bug.” See the [intent workflow](docs/intent-workflow.md). Slash commands still work.
+**In a project group**, select the bot using Feishu's mention picker:
 
-- **Capture a bug while it is being discussed.** In the project group, send `@Bot /ticket The export button does nothing on Android`. Add reproduction steps and acceptance criteria to the draft. If there is a matching open ticket, confirm an append instead of creating a duplicate.
-- **Turn a planning thread into follow-up work.** With on-demand history enabled, send `@Bot /summary` in the thread. Review what was decided and what is still open, select one action, then complete and confirm its draft.
-- **Check what you own before stand-up.** DM the bot with `/work` to see assigned work, or `/projects` to see accessible projects. Both use the configured external workbench, without posting personal results to a group.
-- **Log work without a bot or model.** Open the web workbench, select a project, and create a ticket manually. The same permission and audit rules apply.
+| Say this | What happens |
+| --- | --- |
+| `@Bot What did we decide, and what's still open?` | Summarizes the current topic, or recent messages in the same group. Reading history requires project opt-in and Feishu permission. |
+| `@Bot Draft a ticket: tapping Export on Android does nothing.` | Prepares a draft for the bound project. Add missing details and explicitly confirm a new ticket or an append. |
+| `@Bot Can you follow up on this?` | Offers **Summarize** or **Draft a ticket** instead of guessing. |
 
-See the [Feishu bot command reference](docs/commands.md) for exact syntax and which commands need configuration.
+You can take a recap to a ticket by selecting an action item, reviewing the draft, and confirming it. **A summary or draft never creates a ticket by itself.**
 
-## Using the workbench
+**In a DM**, no mention is needed. Ask “What work is assigned to me in Android?” or use `/work android`. Use `/projects` to see your available projects. When multiple projects are possible, the bot asks you to choose. Personal results stay in the DM, and DMs do not read group history.
 
-- The bot handles explicit mentions and supported ticket triggers in bound project groups, as well as direct messages. In the default intake mode, set `listen_all: true` and grant the corresponding Feishu permission to process ordinary messages without a mention. A reaction can trigger intake only on your own original message. The web workbench does not require the bot to be in the group.
-- To select a project in a DM, send `/ticket PROJECT_ID DESCRIPTION`. The bot lists the available IDs if you have multiple projects. To add details, reply to your original message or edit the linked draft.
-- A draft needs a description, verifiable acceptance criteria, a priority from P0 to P3, and a due date. Use `YYYY-MM-DD` or explicitly enter `不限` for no deadline.
-- Review the draft before creating a ticket or appending to one. Edits invalidate old confirmation cards. Confirming the same draft again returns the same ticket number. The bot uses local character-bigram similarity to suggest up to three open tickets in the same project; it never appends automatically.
-- Choose an explicit project roster (`membership: "list"`) or Feishu group membership (`"chat"`). Group membership is checked at the time of access. Leaving the group revokes access derived from that group; explicit member or lead access is unaffected. Signing in to Feishu does not grant project access by itself.
-- Project leads can reassign tickets and change priority. Leads and assignees can move tickets between To Do, In Progress, and Done. Assignees are identified by Feishu Open ID.
-- Projects with `no_external_model: true` do not call external models and can use the web workbench for manual intake. Other projects redact text before sending it to a model. Models extract draft fields; they do not access the database or decide permissions. Built-in redaction covers common email, phone, and credential formats, and can be extended in configuration. It is not a guarantee that every secret will be detected.
+Natural-language routing needs a configured model. Slash commands still work; see the [command reference](docs/commands.md) and [intent workflow](docs/intent-workflow.md).
 
-## Feishu discussion summaries and durable intake
+## Start with the Bot only
 
-In a bound project group with `summary_history: true`, use `@Bot /summary` to summarize the current topic or recent group messages on demand. Adding text after the command summarizes only that text. Turn an action item into a draft, then confirm before it becomes a new ticket or an addition to one. The bot does not collect history in the background. On-demand history requires a separate Feishu grant; durable intake itself does not require it and does not process reaction triggers. See the [usage and recovery guide (Chinese)](docs/feishu-discussion-inbox.md).
+1. Copy `config.example.json` to `config.json` and `.env.example` to `.env`. Set the Feishu app, tenant, project membership and group binding. Supply `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters.
+2. Enable the bot and its WebSocket event subscriptions in a Feishu test tenant. Add it to the bound group, then run:
 
-## Connecting another workbench (optional)
+   ```sh
+   docker compose up --build -d
+   ```
 
-In a Feishu DM, use `/projects` to list projects and `/work` to see work assigned to you. The bot calls the provider you configure; the provider does not need this repository's UI or database. See the [read-only API contract and setup guide (Chinese)](docs/workbench-v1.md) and the [standalone reference server](examples/workbench-provider/server.py).
+The built-in web workbench is **off by default**. Bot-only mode opens no HTTP port; verify it with a Feishu DM or group mention instead of `/healthz`. See the [acceptance guide](docs/acceptance.md).
 
-## Running locally
+## Choose your workbench
 
-1. Copy `config.example.json` and `.env.example` to local configuration. Set up your projects, tenant and Feishu app, plus `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters. Do not commit real credentials or configuration.
-2. **Run only the Bot:** enable WebSocket subscriptions and the required Feishu permissions, then run `docker compose up --build -d`. The web workbench and its HTTP port are off by default. Test mentions, DMs and confirmation cards in a test tenant.
-3. **Also run the web workbench:** set `web.enabled: true` and an HTTPS `public_url`, and register its `/oauth/callback` in Feishu. Run `docker compose -f compose.yaml -f compose.web.yaml up --build -d`, then check HTTP with `curl -f http://127.0.0.1:8080/healthz`. Existing web deployments must opt in on upgrade; the data volume is unchanged. See the [acceptance guide (Chinese)](docs/acceptance.md).
+**Built-in web workbench.** Set `"web": {"enabled": true}` and an HTTPS `public_url`. Register its `/oauth/callback` in Feishu, then run:
 
-With Go 1.25+ and Python 3 (used by the provider reference tests), run `go test ./...` without production credentials. In a test tenant, verify sign-in, real group mentions, DMs, reactions where enabled, repeated clicks, cross-project access, access revocation after leaving a group, and persistence after restart.
+```sh
+docker compose -f compose.yaml -f compose.web.yaml up --build -d
+curl -fsS http://127.0.0.1:8080/healthz
+```
 
-## Architecture and references
+Existing web deployments must opt in on upgrade. The data volume stays the same.
 
-- `internal/core`: Tickets, drafts, project permissions, duplicate checks, transactions, and auditing. Projects and group bindings are configured locally. Sharing one SQLite database across multiple service instances is not supported.
-- `internal/feishu`: Feishu WebSocket events, APIs, and sign-in, built with the [official Go SDK](https://github.com/larksuite/oapi-sdk-go). See Feishu's docs on [WebSocket subscriptions](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-) and [web sign-in](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN).
-- `internal/intake`: Bot triggers and confirmation cards. The Claude adapter follows [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). Alternative adapters must return the same draft fields. Models do not grant access.
-- `internal/web`: JSON API with a React and TypeScript frontend. It provides ledger, board, and duty-desk views, with server-rendered pages as a fallback. The organization of tickets and projects takes inspiration from [Plane](https://github.com/makeplane/plane), without copying its code.
-- PostgreSQL, Telegram, automatic assignment, reminders, in-group permission management, general chat retention, and a dedicated role management UI are outside the initial scope. Administrators manage project permissions through versioned deployment configuration. Ticket changes are written to the audit log, which regular members cannot edit.
+**External workbenches.** One bot can connect projects to different backends. Give each project a description and a provider ID. Each provider has its own origin, credential reference, and optional `path_prefix` and `paths` overrides. For example, a prefix of `/api/v2` and a work path of `/issues/assigned` produce `POST /api/v2/issues/assigned`, with the same request and response contract.
 
-Third-party dependencies retain their own licenses. This repository's license does not grant commercial-use rights.
+External providers are **read-only**. Queries go to the selected provider, not to all of them. Confirmed tickets still belong to Human Harness; the bot does not create or update tickets in the external system. See the [provider contract](docs/workbench-v1.md) and [two-provider configuration example](docs/workbench-v1.multi.example.json).
+
+## Configure and test
+
+- **Model:** choose Claude or an [OpenAI-compatible API](docs/model-api.md). The sample project disables external models; enable them only where appropriate.
+- **History:** [enable on-demand history](docs/feishu-discussion-inbox.md) only for the projects that need it. The bot does not collect messages in the background. You can pass text to `/summary` without history access.
+- **Debug:** run the [loopback-only Bot harness](docs/debug-bot.md) to send fixture messages and check replies or cards against mock providers, without using a real Feishu account.
+
+Source available for noncommercial use under the [PolyForm Noncommercial 1.0.0 license](LICENSE).

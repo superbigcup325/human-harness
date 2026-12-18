@@ -1,52 +1,55 @@
-# Human Harness：团队工单工作台
+# Human Harness
 
 [English](README.md) · 简体中文
 
-团队可以通过飞书 Bot 草拟工单，也可以登录网页手动建单。两条路共用同一套项目权限、查重、确认和审计。源码公开，非商业使用按许可条款，见 [PolyForm Noncommercial 1.0.0](LICENSE)。
+把飞书里的项目讨论变成团队能跟进的工单。可以只跑 Bot，也可以按需打开内置网页工作台，或者接入各项目已经在用的工作台。
 
-## 使用场景
+## 在飞书里试试
 
-在项目群真 @ 一下 Bot，就能直接问「刚才定了什么？」或说「把安卓导出那个问题记一下」。含糊时 Bot 会先发选择卡。斜杠命令仍可用，见[意图工作流](docs/intent-workflow.md)。
+**项目群里**用飞书的提及列表选中 Bot：
 
-- **讨论 Bug 时顺手记单。** 在项目群发 `@Bot /ticket Android 上点导出没反应`，在草稿补上复现步骤和验收标准。有相似的未完成工单时，可以确认追加，不必另开一单。
-- **把方案讨论变成待办。** 启用按需读历史后，在原话题发 `@Bot /summary`。先核对已定和待定，再从行动项挑一条转草稿、补齐字段、确认建单。
-- **站会前看自己手里的活。** 私聊发 `/work` 看分配给自己的任务，发 `/projects` 看可见项目。两条命令都查询已接入的外部工作台，不会把个人结果发到群里。
-- **群里没 Bot，或项目不接模型。** 打开网页工作台，选项目并手动建单；权限和审计规则一样。
+| 你发什么 | Bot 会怎么做 |
+| --- | --- |
+| `@Bot 刚才定了什么？还有哪些没定？` | 有话题就总结当前话题，否则只看本群近期消息。需要项目开启历史总结、飞书授予读历史权限。 |
+| `@Bot 把安卓导出的问题记一下：点导出没反应。` | 给本群绑定的项目起草工单。你补齐缺项，再确认新建或追加到已有工单。 |
+| `@Bot 帮忙跟一下这个。` | 意图不明确就给「整理讨论」「起草工单」两个选项，不替你猜。 |
 
-命令写法和使用条件见[飞书 Bot 指令速查](docs/commands.zh-CN.md)。
+也可以先总结，再点一条行动转为草稿。**总结和草稿都不会直接建单，要由你核对并确认。**
 
-## 首版怎么用
+**私聊不用 @。** 直接问「安卓项目有哪些任务分给我？」或发 `/work android`；用 `/projects` 看可访问的项目。有多个候选时，Bot 会让你选。个人查询结果只回私聊，私聊不读取群历史。
 
-- Bot 默认只处理项目群中 @Bot、`/ticket 内容`、指定表情，以及私聊。在项目配置里设置 `listen_all: true` 才识别未提及 Bot 的普通群消息，并需相应的飞书权限。未加入且未绑定的群不会被取作项目上下文。表情只接受用户自己的原始消息；群里没有 Bot，不影响网页手动建单。
-- 指定项目可在私聊发 `/ticket 项目标识 内容`。有多个项目时，Bot 会列出可用标识。补充时请回复自己原来的消息；也可打开草稿链接编辑。
-- 缺优先级或日期时会追问：优先级为 P0–P3，日期填 YYYY-MM-DD 或主动填「不限」。描述和可核验的验收标准也要齐全。
-- 先看草稿，再确认新建或追加。改过草稿后旧卡片不能确认新内容；重复提交同一确认只返回同一个工单编号。查重只看同项目未完成工单，用本地字符二元组相似度提示三条候选；它不替人判断，更不会自动追加。
-- 项目可选独立名单（`membership: "list"`）或群成员模式（`"chat"`）。群成员模式实时检查飞书成员身份，退群后失去从群取得的权限；单独授权的成员或负责人仍保留权限。飞书登录通过不等于有项目权限。
-- 负责人能改派和修改优先级；负责人及被指派人可改状态。三种状态：待处理、进行中、完成。人选按飞书 Open ID 指定。
-- `no_external_model: true` 的项目不调用外部模型，可在网页手动处理。其他项目发送给模型的内容先脱敏；模型只提取草稿，不访问数据库、不决定权限。默认规则覆盖邮箱、常见手机号和密钥格式；自定义规则放在配置里，不应该把脱敏视为不会漏检的保证。
+自然语言需要配置模型；斜杠命令也能用。见[指令速查](docs/commands.zh-CN.md)和[意图工作流](docs/intent-workflow.md)。
 
-## 飞书讨论总结和可靠收件
+## 默认只启动 Bot
 
-绑定项目群启用 `summary_history: true` 后，项目成员可用 `@Bot /summary` 按需总结当前话题或本群近期消息。命令后带正文时仍只总结粘贴内容。行动项可以转草稿，人工确认后才会创建或追加工单。Bot 不在后台收集聊天记录；按需读取需单独授予飞书权限。持久收件模式本身不要求该权限，也不处理表情触发。见[使用和恢复说明](docs/feishu-discussion-inbox.md)。
+1. 复制 `config.example.json` 为 `config.json`，复制 `.env.example` 为 `.env`。配置飞书应用、租户、项目成员和群绑定。设置 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`。
+2. 在飞书测试租户开启 Bot 和长连接事件订阅，把机器人加入已绑定项目的群，然后启动：
 
-## 连接其他工作台（可选）
+   ```sh
+   docker compose up --build -d
+   ```
 
-在飞书私聊用 `/projects` 查项目、`/work` 查指派给自己的工作。Bot 调用运营方配置的工作台，不要求该工作台使用本仓的 UI 或数据库。见 [只读接口契约与接入步骤](docs/workbench-v1.md) 和 [可独立运行的服务端模板](examples/workbench-provider/server.py)。
+内置网页工作台**默认关闭**。只跑 Bot 时不监听 HTTP，用飞书私聊或群 @ 验证，不要用 `/healthz` 判断 Bot 是否在线。见[验收说明](docs/acceptance.md)。
 
-## 本地启动
+## 工作台怎么选
 
-1. 复制 `config.example.json` 和 `.env.example` 为本地配置。配置项目、租户、飞书应用、`FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`。不要提交真配置或密钥。
-2. **只运行 Bot：** 在飞书开启长连接订阅及所需权限，再运行 `docker compose up --build -d`。默认不开网页和 HTTP 端口。通过测试租户验证群 @、私聊和确认卡。
-3. **同时运行网页工作台：** 设置 `web.enabled: true` 和 HTTPS `public_url`，在飞书登记其 `/oauth/callback` 地址。用 `docker compose -f compose.yaml -f compose.web.yaml up --build -d`，再用 `curl -f http://127.0.0.1:8080/healthz` 检查 HTTP。已有网页部署升级时也要显式启用；数据卷不变。见[验收说明](docs/acceptance.md)。
+**内置网页工作台。** 设置 `"web": {"enabled": true}` 和 HTTPS `public_url`，在飞书登记它的 `/oauth/callback`，再运行：
 
-本地 Go（1.25+）和 Python 3（用于外部工作台协议模板测试）可以运行 `go test ./...`，不需要生产账号。上线前至少在测试租户覆盖登录、群 @、私聊、表情、重复点击、跨项目访问、退群撤权和重启后的持久化。
+```sh
+docker compose -f compose.yaml -f compose.web.yaml up --build -d
+curl -fsS http://127.0.0.1:8080/healthz
+```
 
-## 架构与参考
+已经在用网页的部署升级时也要显式开启，原数据卷不变。
 
-- `internal/core`：工单、草稿、项目权限、查重、事务与审计。MVP 使用 SQLite，项目名单和群绑定从配置加载；不要把多实例共享 SQLite 当作已支持。
-- `internal/feishu`：飞书长连接、API、身份登录适配。依据[飞书官方长连接](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)与[第三方网页登录](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN)，复用[官方 Go SDK](https://github.com/larksuite/oapi-sdk-go)。
-- `internal/intake`：Bot 触发策略与确认卡片。Claude 适配参考 [官方 structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)，换模型实现需遵守同一草稿接口。模型不参与授权。
-- `internal/web`：提供 JSON API，前端用 React + TypeScript，支持台账、看板、值班台三种布局；服务端页面作为回退。工单字段和项目界面的组织参考[开源项目 Plane](https://github.com/makeplane/plane)，没有复制其代码。
-- PostgreSQL / Telegram、自动派单、催办、群内管理权限、用户对话保留策略、独立角色管理页不在此首版。项目和权限配置的变更需由管理员通过受版本控制的部署配置管理。工单变更写入应用审计表，普通成员没有修改入口。
+**外部工作台。** 一只 Bot 可以给不同项目绑定不同后端。给项目配置描述和工作台 ID；每家工作台各自配置地址、凭据引用，可选 `path_prefix` 和 `paths`。例如前缀为 `/api/v2`、工作查询路径为 `/issues/assigned`，就调用 `POST /api/v2/issues/assigned`，请求和响应格式不变。
 
-第三方依赖各自沿用上游许可证。商业授权不随本仓许可证授予。
+外部接口**只读**，一次查询只发给选中的工作台，不会群发给所有后端。确认后的工单仍写入 Human Harness，不会在外部系统建单或改状态。见[接口契约](docs/workbench-v1.md)和[两家工作台配置示例](docs/workbench-v1.multi.example.json)。
+
+## 配置与测试
+
+- **模型：** 可用 Claude 或 [OpenAI 兼容接口](docs/model-api.md)。示例项目默认禁用外部模型，只为需要的项目开启。
+- **聊天历史：** 按项目[授权后按需读取](docs/feishu-discussion-inbox.md)，不后台收集。也可以把要总结的文字放在 `/summary` 后，不授予历史权限。
+- **本机调试：** 用[本机 Bot 调试入口](docs/debug-bot.md)模拟消息、查看文字和卡片，并接 Mock 工作台，不用真实飞书账号。
+
+源码按 [PolyForm Noncommercial 1.0.0](LICENSE) 许可用于非商业用途。
