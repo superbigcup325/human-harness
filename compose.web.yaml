@@ -1,0 +1,5 @@
+# Apply explicitly along with "web": {"enabled": true} in config.json.
+services:
+  workbench:
+    ports:
+      - "127.0.0.1:${WORKBENCH_HOST_PORT:-8080}:8080"

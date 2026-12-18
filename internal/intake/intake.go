@@ -41,9 +41,20 @@ func contains(xs []string, a string) bool {
 	}
 	return false
 }
-func (b *Bot) webURL(project string) string {
-	return strings.TrimRight(b.PublicURL, "/") + "/new?project=" + project
+func (b *Bot) workbenchURL(path string) string {
+	if b.PublicURL == "" {
+		return ""
+	}
+	return strings.TrimRight(b.PublicURL, "/") + path
 }
+
+func (b *Bot) manualTicketHelp(project string) string {
+	if link := b.workbenchURL("/new?project=" + project); link != "" {
+		return "可以在网页手动建单：" + link
+	}
+	return "内置网页未启用，可联系项目负责人处理。"
+}
+
 func (b *Bot) Message(ctx context.Context, m feishu.Message) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -158,7 +169,7 @@ func (b *Bot) extractDraft(ctx context.Context, m feishu.Message, p core.Project
 	}
 	if p.NoExternalModel || b.Model == nil {
 		if explicit || draft.ID != "" {
-			return b.IM.SendText(ctx, m.ChatID, "这个项目不把需求发给云模型，请在网页手动建单："+b.webURL(p.ID))
+			return b.IM.SendText(ctx, m.ChatID, "这个项目未配置可用的模型提取。"+b.manualTicketHelp(p.ID))
 		}
 		return nil
 	}
@@ -167,14 +178,14 @@ func (b *Bot) extractDraft(ctx context.Context, m feishu.Message, p core.Project
 			return e
 		}
 		if explicit {
-			return b.IM.SendText(ctx, m.ChatID, "这条消息未自动处理。可以在网页手动建单："+b.webURL(p.ID))
+			return b.IM.SendText(ctx, m.ChatID, "这条消息未自动处理。"+b.manualTicketHelp(p.ID))
 		}
 		return nil
 	}
 	result, e := b.Model.Extract(ctx, text, draft.Fields)
 	if e != nil {
 		if explicit || draft.ID != "" {
-			return b.IM.SendText(ctx, m.ChatID, "没能解析这条需求，请稍后重试或到网页手动建单："+b.webURL(p.ID))
+			return b.IM.SendText(ctx, m.ChatID, "没能解析这条需求，请稍后重试。"+b.manualTicketHelp(p.ID))
 		}
 		return nil
 	}
@@ -213,7 +224,11 @@ func (b *Bot) resumeReply(ctx context.Context, m feishu.Message) (bool, error) {
 func (b *Bot) sendPrompt(ctx context.Context, m feishu.Message, draft core.Draft) error {
 	chat := m.ChatID
 	if missing := draft.Fields.Missing(); len(missing) > 0 {
-		return b.IM.SendText(ctx, chat, "还缺："+strings.Join(missing, "、")+"。请直接回复你刚才的那条消息补充；也可在网页打开草稿："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+draft.ID)
+		hint := "还缺：" + strings.Join(missing, "、") + "。请直接回复你刚才的那条消息补充。"
+		if link := b.workbenchURL("/draft/" + draft.ID); link != "" {
+			hint += "也可在网页打开草稿：" + link
+		}
+		return b.IM.SendText(ctx, chat, hint)
 	}
 	matches, e := b.Core.Suggest(ctx, draft)
 	if e != nil {
@@ -235,7 +250,9 @@ func (b *Bot) sendPrompt(ctx context.Context, m feishu.Message, draft core.Draft
 		buttons = append(buttons, action(fmt.Sprintf("追加到 #%d", t.ID), "append", t.ID))
 	}
 	// Full draft and edits are available in the authenticated workbench; only owner can confirm.
-	text += "\n查看或改字段：" + strings.TrimRight(b.PublicURL, "/") + "/draft/" + draft.ID
+	if link := b.workbenchURL("/draft/" + draft.ID); link != "" {
+		text += "\n查看或改字段：" + link
+	}
 	return b.sendContextCard(ctx, m, feishu.Card{Title: "确认工单", Text: model.Redact(text, nil), Buttons: buttons})
 }
 func clip(s string, n int) string {

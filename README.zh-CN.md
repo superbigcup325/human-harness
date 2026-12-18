@@ -35,10 +35,9 @@
 
 ## 本地启动
 
-1. 复制 `config.example.json` 为 `config.json`，配置项目、租户、飞书应用及真实 HTTPS `public_url`。网页登录与 Bot 使用同一飞书应用。飞书网页应用的回调地址设为 `https://你的域名/oauth/callback`，域名前接 HTTPS 反代，转发到本机 8080。
-2. 复制 `.env.example` 为 `.env`。注入 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`，按需注入 `ANTHROPIC_API_KEY` 并填写 Claude 模型，或使用[OpenAI 兼容 Chat Completions API](docs/model-api.md)。进程也支持相同名称加 `_FILE` 读取密钥文件。不要将真配置或密钥提交。
-3. 如需要 Bot，在飞书开放平台开启机器人及长连接订阅。启用接收消息、接收表情添加、卡片回调；按使用方式开放发送消息、读取指定消息、查询群成员权限。首版不要求开启所有群消息权限；只有计划使用全群开关时才打开相应权限。将应用发布到测试租户，把 Bot 加到明确绑定的项目群。
-4. `docker compose up --build -d`；`curl -f http://127.0.0.1:8080/healthz` 检查 SQLite 可访问。数据默认放 Compose 卷。没绑域名和真实飞书应用时，只能测试本地逻辑，不能宣称飞书验收通过。见[验收说明](docs/acceptance.md)。
+1. 复制 `config.example.json` 和 `.env.example` 为本地配置。配置项目、租户、飞书应用、`FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`。不要提交真配置或密钥。
+2. **只运行 Bot：** 在飞书开启长连接订阅及所需权限，再运行 `docker compose up --build -d`。默认不开网页和 HTTP 端口。通过测试租户验证群 @、私聊和确认卡。
+3. **同时运行网页工作台：** 设置 `web.enabled: true` 和 HTTPS `public_url`，在飞书登记其 `/oauth/callback` 地址。用 `docker compose -f compose.yaml -f compose.web.yaml up --build -d`，再用 `curl -f http://127.0.0.1:8080/healthz` 检查 HTTP。已有网页部署升级时也要显式启用；数据卷不变。见[验收说明](docs/acceptance.md)。
 
 本地 Go（1.25+）和 Python 3（用于外部工作台协议模板测试）可以运行 `go test ./...`，不需要生产账号。上线前至少在测试租户覆盖登录、群 @、私聊、表情、重复点击、跨项目访问、退群撤权和重启后的持久化。
 

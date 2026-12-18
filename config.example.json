@@ -1,4 +1,5 @@
 {
+  "web": {"enabled": false},
   "listen": ":8080",
   "database": "/data/workbench.db",
   "public_url": "https://workbench.example.invalid",

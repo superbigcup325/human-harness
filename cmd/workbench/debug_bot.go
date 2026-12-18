@@ -238,7 +238,7 @@ func debugConfig(c Config) error {
 	// Only the explicitly synthetic deployment can be used. Reject its legacy
 	// credential key and non-local provider origins before resolving any secrets.
 	if c.Tenant != debugTenant || c.Feishu.AppID != debugApp || c.Feishu.BotOpenID != debugBot ||
-		c.Feishu.EnableBot || c.Feishu.DirectLab != nil || c.WorkbenchProvider != nil {
+		c.Feishu.EnableBot || c.Web.Enabled || c.Feishu.DirectLab != nil || c.WorkbenchProvider != nil {
 		return errors.New("debug-bot requires the synthetic debug tenant/app with Feishu disabled and no legacy provider")
 	}
 	for _, p := range c.WorkbenchProviders {
@@ -305,7 +305,7 @@ func debugBotCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	defer service.DB.Close()
-	bot := &intake.Bot{Core: service, IM: debugTransport{}, Model: debugModel{}, Queries: queries, Tenant: debugTenant, OpenID: debugBot, PublicURL: "https://workbench.example.invalid"}
+	bot := &intake.Bot{Core: service, IM: debugTransport{}, Model: debugModel{}, Queries: queries, Tenant: debugTenant, OpenID: debugBot}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err

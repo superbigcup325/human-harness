@@ -1,5 +1,7 @@
 # 首版验收清单
 
+默认部署只启动已配置的 Bot，不监听网页端口。需要验收 Web 时，设置 `web.enabled: true`，并在 Compose 命令追加 `-f compose.web.yaml`（同时指定 `-f compose.yaml`）。仓库的 `scripts/docker-smoke.sh` 会自动启用这套隔离验收配置。
+
 验收分三层。离线测试不会登录飞书，不会用 Claude 真账号，也不会给真实群发消息。
 
 ## 本地测试与样例

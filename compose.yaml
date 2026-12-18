@@ -3,8 +3,6 @@ services:
     build: .
     env_file:
       - ${WORKBENCH_ENV_FILE:-.env}
-    ports:
-      - "127.0.0.1:${WORKBENCH_HOST_PORT:-8080}:8080"
     volumes:
       - type: bind
         source: ${WORKBENCH_CONFIG_FILE:-./config.json}

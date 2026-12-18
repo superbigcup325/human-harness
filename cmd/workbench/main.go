@@ -30,7 +30,10 @@ type Config struct {
 	Database  string `json:"database"`
 	PublicURL string `json:"public_url"`
 	Tenant    string `json:"tenant"`
-	Feishu    struct {
+	Web       struct {
+		Enabled bool `json:"enabled"`
+	} `json:"web"`
+	Feishu struct {
 		AppID         string     `json:"app_id"`
 		BotOpenID     string     `json:"bot_open_id"`
 		ReactionEmoji string     `json:"reaction_emoji"`
@@ -93,16 +96,19 @@ func load(path string) (Config, error) {
 	if e = d.Decode(&x); e != io.EOF {
 		return c, errors.New("配置文件只能有一个 JSON 对象")
 	}
-	u, e := url.Parse(c.PublicURL)
-	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return c, errors.New("public_url 必须是 HTTPS 站点根地址")
+	if c.Web.Enabled {
+		u, e := url.Parse(c.PublicURL)
+		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(c.PublicURL, "#") || (u.Path != "" && u.Path != "/") {
+			return c, errors.New("启用网页工作台时 public_url 必须是 HTTPS 站点根地址")
+		}
 	}
+
 	if c.Tenant == "" || c.Feishu.AppID == "" || c.Feishu.EnableBot && c.Feishu.BotOpenID == "" || len(c.Projects) == 0 {
 		return c, errors.New("缺少飞书租户、应用、Bot 身份或项目配置")
 	}
 	if b := c.Feishu.DirectLab; b != nil {
-		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") || !strings.HasPrefix(c.Listen, "127.0.0.1:") {
-			return c, errors.New("飞书测试模式须绑定一个回环监听、私聊和唯一用户")
+		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") || (c.Web.Enabled && !strings.HasPrefix(c.Listen, "127.0.0.1:")) {
+			return c, errors.New("飞书测试模式须绑定私聊和唯一用户；若启用网页，只允许回环监听")
 		}
 		if !validateLabProjects(*b, c.coreProjects()) {
 			return c, errors.New("飞书测试项目与授权会话不一致")
@@ -130,12 +136,20 @@ func run(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	if !c.Web.Enabled && !c.Feishu.EnableBot {
+		return errors.New("未启用任何服务：请配置 feishu.enable_bot 或 web.enabled")
+	}
 	key := secret("WORKBENCH_SESSION_KEY")
 	appSecret := secret("FEISHU_APP_SECRET")
 	if len(key) < 32 || appSecret == "" {
 		return errors.New("须配置 WORKBENCH_SESSION_KEY（至少 32 字符）和 FEISHU_APP_SECRET")
 	}
-	client, e := feishu.New(feishu.Config{AppID: c.Feishu.AppID, AppSecret: appSecret, TenantKey: c.Tenant, BotOpenID: c.Feishu.BotOpenID, RedirectURI: strings.TrimRight(c.PublicURL, "/") + "/oauth/callback"})
+	publicURL := c.enabledWebURL()
+	var callback string
+	if publicURL != "" {
+		callback = publicURL + "/oauth/callback"
+	}
+	client, e := feishu.New(feishu.Config{AppID: c.Feishu.AppID, AppSecret: appSecret, TenantKey: c.Tenant, BotOpenID: c.Feishu.BotOpenID, RedirectURI: callback})
 	if e != nil {
 		return e
 	}
@@ -191,61 +205,40 @@ func run(ctx context.Context) error {
 		}
 		defer durable.Close()
 	}
-	h := (&web.App{Core: service, OAuth: oauth{client}, Tenant: c.Tenant, Secret: []byte(key), SecureCookie: true, FrontendDir: os.Getenv("WORKBENCH_FRONTEND_DIR")}).Handler()
-	server := http.Server{Addr: c.Listen, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
-	errc := make(chan error, 2)
-	botCtx, stopBot := context.WithCancel(ctx)
-	botDone := make(chan struct{})
-	defer func() {
-		stopBot()
-		if durable != nil {
-			select {
-			case <-botDone:
-			case <-time.After(3 * time.Second):
-				slog.Warn("feishu_worker_shutdown_timeout")
-			}
-		}
-	}()
-	go func() { slog.Info("http_listening", "address", c.Listen); errc <- server.ListenAndServe() }()
+	var server *http.Server
+	if c.Web.Enabled {
+		h := (&web.App{Core: service, OAuth: oauth{client}, Tenant: c.Tenant, Secret: []byte(key), SecureCookie: true, FrontendDir: os.Getenv("WORKBENCH_FRONTEND_DIR")}).Handler()
+		server = &http.Server{Addr: c.Listen, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
+	}
+	var runBot func(context.Context) error
 	if c.Feishu.EnableBot {
-		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: c.PublicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
+		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: publicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
 		if b := c.Feishu.DirectLab; b != nil {
 			bot.HelpPrivateProject = b.Project
 		}
-		go func() {
-			defer close(botDone)
-			handlers := feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card}
-			if c.Feishu.DirectLab != nil {
-				handlers = restrictLab(handlers, *c.Feishu.DirectLab)
-			}
-			if durable != nil {
-				policy := feishu.DurablePolicy{
-					ScrubText: func(text string) string { return model.Redact(text, redactPatterns) },
-					AllowMessage: func(ctx context.Context, m feishu.Message) (bool, error) {
-						return durableAdmission(ctx, service, c.Feishu.BotOpenID, c.Feishu.DirectLab, m)
-					},
-					AllowReference: func(ctx context.Context, r inbox.Reference) (bool, error) {
-						return durableReferenceAdmission(ctx, service, c.Tenant, c.Feishu.DirectLab, r)
-					},
-				}
-				errc <- client.RunDurable(botCtx, handlers, durable, policy)
-				return
-			}
-			errc <- client.Run(botCtx, handlers)
-		}()
-	}
-	select {
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		return server.Shutdown(shutdown)
-	case e = <-errc:
-		if errors.Is(e, http.ErrServerClosed) || errors.Is(e, context.Canceled) {
-			return nil
+		handlers := feishu.Handlers{Message: bot.Message, Reaction: bot.Reaction, Card: bot.Card}
+		if c.Feishu.DirectLab != nil {
+			handlers = restrictLab(handlers, *c.Feishu.DirectLab)
 		}
-		return e
+		runBot = func(ctx context.Context) error {
+			if durable == nil {
+				return client.Run(ctx, handlers)
+			}
+			policy := feishu.DurablePolicy{
+				ScrubText: func(text string) string { return model.Redact(text, redactPatterns) },
+				AllowMessage: func(ctx context.Context, m feishu.Message) (bool, error) {
+					return durableAdmission(ctx, service, c.Feishu.BotOpenID, c.Feishu.DirectLab, m)
+				},
+				AllowReference: func(ctx context.Context, r inbox.Reference) (bool, error) {
+					return durableReferenceAdmission(ctx, service, c.Tenant, c.Feishu.DirectLab, r)
+				},
+			}
+			return client.RunDurable(ctx, handlers, durable, policy)
+		}
 	}
+	return serveComponents(ctx, server, runBot)
 }
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

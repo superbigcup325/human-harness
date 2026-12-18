@@ -35,10 +35,9 @@ In a Feishu DM, use `/projects` to list projects and `/work` to see work assigne
 
 ## Running locally
 
-1. Copy `config.example.json` to `config.json`. Configure your projects, tenant, Feishu app, and HTTPS `public_url`. Web sign-in and the bot use the same Feishu app. Set the OAuth callback to `https://your-domain/oauth/callback` and have an HTTPS reverse proxy forward to local port 8080.
-2. Copy `.env.example` to `.env`. Supply `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters. For optional model extraction, configure Claude with `ANTHROPIC_API_KEY` or use a [OpenAI-compatible Chat Completions API](docs/model-api.md). Secrets can also be read from files via the corresponding `_FILE` variables. Do not commit real configuration or credentials.
-3. To use the bot, enable it in the Feishu Open Platform and set up WebSocket event subscriptions. Enable message and card callbacks, plus reaction events if applicable. Grant message-send, individual-message read, and group-membership permissions as needed. Do not grant access to all group messages unless you enable that intake mode. Publish to a test tenant and add the bot to a group explicitly bound to a project.
-4. Run `docker compose up --build -d`, then `curl -f http://127.0.0.1:8080/healthz` to check SQLite access. Data lives in a Compose volume by default. Without a configured domain and a real Feishu app you can test local behavior, but not the Feishu integration. See the [acceptance guide (Chinese)](docs/acceptance.md).
+1. Copy `config.example.json` and `.env.example` to local configuration. Set up your projects, tenant and Feishu app, plus `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters. Do not commit real credentials or configuration.
+2. **Run only the Bot:** enable WebSocket subscriptions and the required Feishu permissions, then run `docker compose up --build -d`. The web workbench and its HTTP port are off by default. Test mentions, DMs and confirmation cards in a test tenant.
+3. **Also run the web workbench:** set `web.enabled: true` and an HTTPS `public_url`, and register its `/oauth/callback` in Feishu. Run `docker compose -f compose.yaml -f compose.web.yaml up --build -d`, then check HTTP with `curl -f http://127.0.0.1:8080/healthz`. Existing web deployments must opt in on upgrade; the data volume is unchanged. See the [acceptance guide (Chinese)](docs/acceptance.md).
 
 With Go 1.25+ and Python 3 (used by the provider reference tests), run `go test ./...` without production credentials. In a test tenant, verify sign-in, real group mentions, DMs, reactions where enabled, repeated clicks, cross-project access, access revocation after leaving a group, and persistence after restart.
 

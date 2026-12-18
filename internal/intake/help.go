@@ -28,7 +28,7 @@ func (b *Bot) helpCommand(ctx context.Context, m feishu.Message, forced bool) (b
 		}
 		ticket := "@Bot /ticket 内容：提交本群项目的工单草稿，点卡片确认后才建单。"
 		if p.NoExternalModel || b.Model == nil {
-			ticket = "本群未启用草稿提取，可在工作台手动建单。"
+			ticket = "本群未启用草稿提取。" + b.manualTicketHelp(p.ID)
 		}
 		return send("群聊命令\n配置了模型时，可以直接 @Bot 说「刚才定了什么？」或「把这个问题记一下」。\n@Bot /help：显示帮助。\n" + ticket + "\n@Bot /summary：开启群总结时自动读取当前话题或近期群聊；也可在命令后贴要总结的文字。行动项可生成草稿，确认后才建单。\n项目与个人工作查询请在私聊使用。")
 	case "p2p":

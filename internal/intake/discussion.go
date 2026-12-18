@@ -77,7 +77,13 @@ func (b *Bot) discussionCommand(ctx context.Context, m feishu.Message, forced bo
 			return true, e
 		}
 		if p.NoExternalModel || b.Model == nil {
-			return true, b.IM.SendText(ctx, m.ChatID, "本群未启用草稿提取。请在草稿页补字段："+strings.TrimRight(b.PublicURL, "/")+"/draft/"+d.ID)
+			hint := "本群未启用草稿提取，暂不能在聊天中补字段。"
+			if link := b.workbenchURL("/draft/" + d.ID); link != "" {
+				hint += "请在草稿页补字段：" + link
+			} else {
+				hint += "内置网页也未启用，请联系项目负责人。"
+			}
+			return true, b.IM.SendText(ctx, m.ChatID, hint)
 		}
 		content := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(input, "fill")), args[1]))
 		return true, b.extractDraft(ctx, m, p, d, content, true)
@@ -194,12 +200,17 @@ func (b *Bot) discussionAction(ctx context.Context, v feishu.CardAction) (string
 		return fmt.Sprintf("该行动已记录到 #%d", d.TicketID), nil
 	}
 	if pending {
-		link := strings.TrimRight(b.PublicURL, "/") + "/draft/" + d.ID
+		link := b.workbenchURL("/draft/" + d.ID)
 		hint := "已生成草稿，尚未建单。请原发起人核对优先级、截止日期和验收标准，确认后才会建单。"
 		if b.Model != nil && !p.NoExternalModel {
 			hint += "\n在本群补充：@Bot /summary fill " + d.ID + " 补充内容"
 		}
-		if err = b.IM.SendText(ctx, v.ChatID, hint+"\n草稿页："+link); err != nil {
+		if link != "" {
+			hint += "\n草稿页：" + link
+		} else if b.Model == nil || p.NoExternalModel {
+			hint += "\n当前没有可用的草稿编辑入口，请联系项目负责人。"
+		}
+		if err = b.IM.SendText(ctx, v.ChatID, hint); err != nil {
 			return "", err
 		}
 		if err = b.Core.MarkDiscussionDraftSent(ctx, v.OperatorOpenID, v.TenantKey, d); err != nil {

@@ -13,7 +13,7 @@ export WORKBENCH_ENV_FILE="$sandbox/.env"
 export WORKBENCH_HOST_PORT="${WORKBENCH_SMOKE_PORT:-0}"
 dc() {
   docker compose --project-name "$project" --project-directory "$repo" \
-    --env-file "$WORKBENCH_ENV_FILE" --file "$repo/compose.yaml" "$@"
+    --env-file "$WORKBENCH_ENV_FILE" --file "$repo/compose.yaml" --file "$repo/compose.web.yaml" "$@"
 }
 started=no
 cleanup() {
@@ -30,6 +30,7 @@ trap 'exit 143' TERM
 
 cat >"$WORKBENCH_CONFIG_FILE" <<'JSON'
 {
+  "web": {"enabled": true},
   "listen": ":8080",
   "database": "/data/workbench.db",
   "public_url": "https://docker-smoke.example.invalid",
