@@ -1,40 +1,42 @@
-# 团队工作台 Bot
+# Human Harness
 
-团队可以通过飞书 Bot 草拟工单，也可以登录网页手动建单。两条路共用同一套项目权限、查重、确认和审计。源码公开，非商业使用按许可条款，见 [PolyForm Noncommercial 1.0.0](LICENSE)。
+English · [简体中文](README.zh-CN.md)
 
-## 首版怎么用
+Draft tickets in Feishu or create them manually in the web workbench. Both paths use the same project permissions, duplicate checks, confirmation flow, and audit log. The source is available for noncommercial use under the [PolyForm Noncommercial 1.0.0 license](LICENSE).
 
-- Bot 默认只处理项目群中 @Bot、`/ticket 内容`、指定表情，以及私聊。在项目配置里设置 `listen_all: true` 才识别未提及 Bot 的普通群消息，并需相应的飞书权限。未加入且未绑定的群不会被取作项目上下文。表情只接受用户自己的原始消息；群里没有 Bot，不影响网页手动建单。
-- 指定项目可在私聊发 `/ticket 项目标识 内容`。有多个项目时，Bot 会列出可用标识。补充时请回复自己原来的消息；也可打开草稿链接编辑。
-- 缺优先级或日期时会追问：优先级为 P0–P3，日期填 YYYY-MM-DD 或主动填「不限」。描述和可核验的验收标准也要齐全。
-- 先看草稿，再确认新建或追加。改过草稿后旧卡片不能确认新内容；重复提交同一确认只返回同一个工单编号。查重只看同项目未完成工单，用本地字符二元组相似度提示三条候选；它不替人判断，更不会自动追加。
-- 项目可选独立名单（`membership: "list"`）或群成员模式（`"chat"`）。群成员模式实时检查飞书成员身份，退群后失去从群取得的权限；单独授权的成员或负责人仍保留权限。飞书登录通过不等于有项目权限。
-- 负责人能改派和修改优先级；负责人及被指派人可改状态。三种状态：待处理、进行中、完成。人选按飞书 Open ID 指定。
-- `no_external_model: true` 的项目不调用 Claude，可在网页手动处理。其他项目发送给模型的内容先脱敏；模型只提取草稿，不访问数据库、不决定权限。默认规则覆盖邮箱、常见手机号和密钥格式；自定义规则放在配置里，不应该把脱敏视为不会漏检的保证。
+## Using the workbench
 
-## 飞书讨论总结和可靠收件
+- The bot handles explicit mentions and supported ticket triggers in bound project groups, as well as direct messages. In the default intake mode, set `listen_all: true` and grant the corresponding Feishu permission to process ordinary messages without a mention. A reaction can trigger intake only on your own original message. The web workbench does not require the bot to be in the group.
+- To select a project in a DM, send `/ticket PROJECT_ID DESCRIPTION`. The bot lists the available IDs if you have multiple projects. To add details, reply to your original message or edit the linked draft.
+- A draft needs a description, verifiable acceptance criteria, a priority from P0 to P3, and a due date. Use `YYYY-MM-DD` or explicitly enter `不限` for no deadline.
+- Review the draft before creating a ticket or appending to one. Edits invalidate old confirmation cards. Confirming the same draft again returns the same ticket number. The bot uses local character-bigram similarity to suggest up to three open tickets in the same project; it never appends automatically.
+- Choose an explicit project roster (`membership: "list"`) or Feishu group membership (`"chat"`). Group membership is checked at the time of access. Leaving the group revokes access derived from that group; explicit member or lead access is unaffected. Signing in to Feishu does not grant project access by itself.
+- Project leads can reassign tickets and change priority. Leads and assignees can move tickets between To Do, In Progress, and Done. Assignees are identified by Feishu Open ID.
+- Projects with `no_external_model: true` do not call external models and can use the web workbench for manual intake. Other projects redact text before sending it to a model. Models extract draft fields; they do not access the database or decide permissions. Built-in redaction covers common email, phone, and credential formats, and can be extended in configuration. It is not a guarantee that every secret will be detected.
 
-项目群成员可用 `@Bot /summary 讨论文字` 归纳自己贴出的内容，再从行动项生成草稿。Bot 不主动读群历史，只有人工确认才会创建或追加工单。可选的持久收件模式先加密记录授权事件，再回执。见[使用和恢复说明](docs/feishu-discussion-inbox.md)。
+## Feishu discussion summaries and durable intake
 
-## 连接其他工作台（可选）
+In a bound project group, use `@Bot /summary DISCUSSION_TEXT` to summarize text you explicitly provide. Turn an action item into a draft, then confirm before it becomes a new ticket or an addition to one. The bot does not read group history. Optional durable intake encrypts authorized events before acknowledging them. It does not process reaction triggers or require permission to read group history. See the [usage and recovery guide (Chinese)](docs/feishu-discussion-inbox.md).
 
-在飞书私聊用 `/projects` 查项目、`/work` 查指派给自己的工作。Bot 调用运营方配置的工作台，不要求该工作台使用本仓的 UI 或数据库。见 [只读接口契约与接入步骤](docs/workbench-v1.md) 和 [可独立运行的服务端模板](examples/workbench-provider/server.py)。
+## Connecting another workbench (optional)
 
-## 本地启动
+In a Feishu DM, use `/projects` to list projects and `/work` to see work assigned to you. The bot calls the provider you configure; the provider does not need this repository's UI or database. See the [read-only API contract and setup guide (Chinese)](docs/workbench-v1.md) and the [standalone reference server](examples/workbench-provider/server.py).
 
-1. 复制 `config.example.json` 为 `config.json`，配置项目、租户、飞书应用及真实 HTTPS `public_url`。网页登录与 Bot 使用同一飞书应用。飞书网页应用的回调地址设为 `https://你的域名/oauth/callback`，域名前接 HTTPS 反代，转发到本机 8080。
-2. 复制 `.env.example` 为 `.env`。注入 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`，按需注入 `ANTHROPIC_API_KEY` 并填写 Claude 模型。进程也支持相同名称加 `_FILE` 读取密钥文件。不要将真配置或密钥提交。
-3. 如需要 Bot，在飞书开放平台开启机器人及长连接订阅。启用接收消息、接收表情添加、卡片回调；按使用方式开放发送消息、读取指定消息、查询群成员权限。首版不要求开启所有群消息权限；只有计划使用全群开关时才打开相应权限。将应用发布到测试租户，把 Bot 加到明确绑定的项目群。
-4. `docker compose up --build -d`；`curl -f http://127.0.0.1:8080/healthz` 检查 SQLite 可访问。数据默认放 Compose 卷。没绑域名和真实飞书应用时，只能测试本地逻辑，不能宣称飞书验收通过。
+## Running locally
 
-本地 Go（1.25+）和 Python 3（用于外部工作台协议模板测试）可以运行 `go test ./...`，不需要生产账号。上线前至少在测试租户覆盖登录、群 @、私聊、表情、重复点击、跨项目访问、退群撤权和重启后的持久化。
+1. Copy `config.example.json` to `config.json`. Configure your projects, tenant, Feishu app, and HTTPS `public_url`. Web sign-in and the bot use the same Feishu app. Set the OAuth callback to `https://your-domain/oauth/callback` and have an HTTPS reverse proxy forward to local port 8080.
+2. Copy `.env.example` to `.env`. Supply `FEISHU_APP_SECRET` and a random `WORKBENCH_SESSION_KEY` of at least 32 characters. For optional model extraction, configure Claude with `ANTHROPIC_API_KEY` or use a [local WB2API gateway (Chinese)](docs/wb2api-local.md). Secrets can also be read from files via the corresponding `_FILE` variables. Do not commit real configuration or credentials.
+3. To use the bot, enable it in the Feishu Open Platform and set up WebSocket event subscriptions. Enable message and card callbacks, plus reaction events if applicable. Grant message-send, individual-message read, and group-membership permissions as needed. Do not grant access to all group messages unless you enable that intake mode. Publish to a test tenant and add the bot to a group explicitly bound to a project.
+4. Run `docker compose up --build -d`, then `curl -f http://127.0.0.1:8080/healthz` to check SQLite access. Data lives in a Compose volume by default. Without a configured domain and a real Feishu app you can test local behavior, but not the Feishu integration. See the [acceptance guide (Chinese)](docs/acceptance.md).
 
-## 架构与参考
+With Go 1.25+ and Python 3 (used by the provider reference tests), run `go test ./...` without production credentials. In a test tenant, verify sign-in, real group mentions, DMs, reactions where enabled, repeated clicks, cross-project access, access revocation after leaving a group, and persistence after restart.
 
-- `internal/core`：工单、草稿、项目权限、查重、事务与审计。MVP 使用 SQLite，项目名单和群绑定从配置加载；不要把多实例共享 SQLite 当作已支持。
-- `internal/feishu`：飞书长连接、API、身份登录适配。依据[飞书官方长连接](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)与[第三方网页登录](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN)，复用[官方 Go SDK](https://github.com/larksuite/oapi-sdk-go)。
-- `internal/intake`：Bot 触发策略与确认卡片。Claude 适配参考 [官方 structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)，换模型实现需遵守同一草稿接口。模型不参与授权。
-- `internal/web`：提供 JSON API，前端用 React + TypeScript，支持台账、看板、值班台三种布局；服务端页面作为回退。工单字段和项目界面的组织参考[开源项目 Plane](https://github.com/makeplane/plane)，没有复制其代码。
-- PostgreSQL / Telegram、自动派单、催办、群内管理权限、用户对话保留策略、独立角色管理页不在此首版。项目和权限配置的变更需由管理员通过受版本控制的部署配置管理。工单变更写入应用审计表，普通成员没有修改入口。
+## Architecture and references
 
-第三方依赖各自沿用上游许可证。商业授权不随本仓许可证授予。
+- `internal/core`: Tickets, drafts, project permissions, duplicate checks, transactions, and auditing. Projects and group bindings are configured locally. Sharing one SQLite database across multiple service instances is not supported.
+- `internal/feishu`: Feishu WebSocket events, APIs, and sign-in, built with the [official Go SDK](https://github.com/larksuite/oapi-sdk-go). See Feishu's docs on [WebSocket subscriptions](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-) and [web sign-in](https://open.feishu.cn/document/ukTMukTMukTM/uETOwYjLxkDM24SM5AjN?lang=zh-CN).
+- `internal/intake`: Bot triggers and confirmation cards. The Claude adapter follows [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). Alternative adapters must return the same draft fields. Models do not grant access.
+- `internal/web`: JSON API with a React and TypeScript frontend. It provides ledger, board, and duty-desk views, with server-rendered pages as a fallback. The organization of tickets and projects takes inspiration from [Plane](https://github.com/makeplane/plane), without copying its code.
+- PostgreSQL, Telegram, automatic assignment, reminders, in-group permission management, general chat retention, and a dedicated role management UI are outside the initial scope. Administrators manage project permissions through versioned deployment configuration. Ticket changes are written to the audit log, which regular members cannot edit.
+
+Third-party dependencies retain their own licenses. This repository's license does not grant commercial-use rights.
