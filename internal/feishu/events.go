@@ -41,7 +41,14 @@ func (c *Client) Run(ctx context.Context, handlers Handlers) error {
 		cancelIntake()
 		<-done
 	}()
-	d := c.dispatcher(intake.wrap(handlers))
+	return c.runWebSocket(ctx, intake.wrap(handlers))
+}
+
+// The official SDK calls the dispatcher before writing the event response.
+// Returning a callback error makes the SDK send code 500 instead of 200; it
+// is not evidence that Feishu will redeliver this particular event.
+func (c *Client) runWebSocket(ctx context.Context, handlers Handlers) error {
+	d := c.dispatcher(handlers)
 	ws := larkws.NewClient(c.cfg.AppID, c.cfg.AppSecret,
 		larkws.WithDomain(c.cfg.APIBase),
 		larkws.WithHttpClient(c.http),
