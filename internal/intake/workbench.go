@@ -70,7 +70,7 @@ func (b *Bot) queryWorkbench(ctx context.Context, m feishu.Message, forced bool)
 	op := workbenchapi.Operation(args[0][1:])
 	p, e := q.Provider.Query(ctx, op, workbenchapi.Request{Subject: workbenchapi.Subject{Tenant: m.TenantKey, AppID: q.AppID, OpenID: m.SenderOpenID}, ProjectIDs: scope, Cursor: cursor, Limit: workbenchapi.PageSize})
 	if e != nil {
-		return send("工作台暂时无法返回查询结果，请稍后重试。")
+		return send(workbenchQueryFailure(args[0], cursor != "", e))
 	}
 	lines := []string{}
 	if op == workbenchapi.Projects {
@@ -95,4 +95,25 @@ func (b *Bot) queryWorkbench(ctx context.Context, m feishu.Message, forced bool)
 		lines = append(lines, "下一页："+args[0]+" "+p.Next)
 	}
 	return send(strings.Join(lines, "\n"))
+}
+
+// workbenchQueryFailure translates trusted categories, never the provider body.
+func workbenchQueryFailure(command string, paginated bool, err error) string {
+	switch workbenchapi.ClassifyFailure(err) {
+	case workbenchapi.FailureQuery:
+		if paginated {
+			return "这个分页游标已不可用，请直接发送 " + command + " 从第一页重新查询。"
+		}
+		return "工作台无法处理这次查询，请联系管理员检查接入配置。"
+	case workbenchapi.FailureCredentials:
+		return "工作台接入凭据未通过验证，请联系管理员检查配置。"
+	case workbenchapi.FailureForbidden:
+		return "工作台拒绝了本次访问，请联系管理员检查账号映射和项目权限。"
+	case workbenchapi.FailureRateLimited:
+		return "工作台查询过于频繁，请稍等再试，不必重复发送。"
+	case workbenchapi.FailureProtocol:
+		return "工作台响应不符合接口约定，请联系管理员检查接入。"
+	default:
+		return "工作台暂时无法返回查询结果，请稍后重试。"
+	}
 }

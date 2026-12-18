@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"team-workbench-bot/internal/core"
@@ -38,7 +39,7 @@ func TestBotWorkbenchEndToEnd(t *testing.T) {
 	defer coreSvc.DB.Close()
 	var requests []workbenchapi.Request
 	var paths []string
-	fail := false
+	var failureStatus atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q workbenchapi.Request
 		if e := json.NewDecoder(r.Body).Decode(&q); e != nil {
@@ -47,8 +48,8 @@ func TestBotWorkbenchEndToEnd(t *testing.T) {
 		requests = append(requests, q)
 		paths = append(paths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
-		if fail {
-			w.WriteHeader(503)
+		if status := failureStatus.Load(); status != 0 {
+			w.WriteHeader(int(status))
 			_, _ = w.Write([]byte("internal sensitive text"))
 			return
 		}
@@ -113,15 +114,33 @@ func TestBotWorkbenchEndToEnd(t *testing.T) {
 		t.Fatal("membership failure did not fail closed")
 	}
 	membershipErr = nil
-	fail = true
-	send("/work")
-	if len(requests) != 3 || strings.Contains(last(), "sensitive") || !strings.Contains(last(), "暂时无法") {
-		t.Fatal("provider error leaked or hid failure")
+	beforeFailures := len(requests)
+	for _, tc := range []struct {
+		status        int
+		command, want string
+	}{
+		{400, "/projects next", "从第一页重新查询"},
+		{400, "/projects", "检查接入配置"},
+		{401, "/work", "凭据未通过"},
+		{403, "/work", "账号映射和项目权限"},
+		{429, "/work", "过于频繁"},
+		{503, "/work", "暂时无法"},
+		{418, "/work", "不符合接口约定"},
+	} {
+		failureStatus.Store(int32(tc.status))
+		send(tc.command)
+		if strings.Contains(last(), "sensitive") || !strings.Contains(last(), tc.want) {
+			t.Fatalf("provider status %d: wrong advice or response leak: %q", tc.status, last())
+		}
+	}
+	if len(requests) != beforeFailures+7 {
+		t.Fatal("failed query was unexpectedly retried")
 	}
 	n = len(im.messages)
+	checked := len(requests)
 	event.TenantKey = "foreign"
 	send("/work")
-	if len(im.messages) != n || len(requests) != 3 {
+	if len(im.messages) != n || len(requests) != checked {
 		t.Fatal("untrusted event queried provider")
 	}
 	event.TenantKey = "ten"
