@@ -34,33 +34,50 @@ func (*capture) GetMessage(context.Context, string) (feishu.Message, error) {
 	return feishu.Message{}, errors.New("query must not fetch messages")
 }
 
-// Cross-language check: run the documented, unmodified standalone Python server
-// on an ephemeral loopback port and use the production HTTP client against it.
-func TestReferenceProvider(t *testing.T) {
+// startReference runs the actual template. An optional test fixture changes only
+// its synthetic in-memory records, not the HTTP handler or authentication.
+func startReference(t *testing.T, ctx context.Context, fixture string) (string, *workbenchapi.Client) {
+	t.Helper()
 	py, e := exec.LookPath("python3")
 	if e != nil {
 		t.Fatal("reference provider contract test requires Python 3")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, py, "-I", filepath.Join("..", "..", "examples", "workbench-provider", "server.py"), "--port", "0")
+	path := filepath.Join("..", "..", "examples", "workbench-provider", "server.py")
+	args := []string{"-I", path, "--port", "0"}
+	if fixture != "" {
+		args = []string{"-I", "-c", "import runpy,sys\nm=runpy.run_path(sys.argv[1])\n" + fixture + "\nsys.argv=[sys.argv[1],'--port','0']\nm['main']()", path}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, py, args...)
 	cmd.Env = []string{"WORKBENCH_PROVIDER_TOKEN=" + fakeToken}
 	pipe, e := cmd.StdoutPipe()
 	if e != nil {
+		cancel()
 		t.Fatal(e)
 	}
 	if e = cmd.Start(); e != nil {
+		cancel()
 		t.Fatal(e)
 	}
-	defer func() { cancel(); _ = cmd.Wait() }()
+	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
 	line, e := bufio.NewReader(pipe).ReadString('\n')
 	if e != nil {
 		t.Fatal(e)
 	}
-	c, e := workbenchapi.New(strings.TrimSpace(line), fakeToken)
+	origin := strings.TrimSpace(line)
+	c, e := workbenchapi.New(origin, fakeToken)
 	if e != nil {
 		t.Fatal(e)
 	}
+	return origin, c
+}
+
+// Cross-language check: run the documented, unmodified standalone Python server
+// on an ephemeral loopback port and use the production HTTP client against it.
+func TestReferenceProvider(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	origin, c := startReference(t, ctx, "")
 	q := workbenchapi.Request{Subject: workbenchapi.Subject{Tenant: "demo-tenant", AppID: "demo-app", OpenID: "ou_demo"}, ProjectIDs: []string{"sample", "ops"}}
 	q.ProjectIDs = append(q.ProjectIDs, "private")
 	q.Limit = 1
@@ -99,7 +116,7 @@ func TestReferenceProvider(t *testing.T) {
 			t.Errorf("unknown identity: %v", e)
 		}
 	}
-	wrong, e := workbenchapi.New(strings.TrimSpace(line), strings.Repeat("z", 32))
+	wrong, e := workbenchapi.New(origin, strings.Repeat("z", 32))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -123,5 +140,62 @@ func TestReferenceProvider(t *testing.T) {
 	}
 	if len(messenger.texts) != 2 || !strings.Contains(messenger.texts[0], "示例项目") || !strings.Contains(messenger.texts[1], "检查部署清单") || strings.Contains(messenger.texts[1], "同事的任务") || strings.Contains(messenger.texts[1], "无权查看") {
 		t.Fatalf("unexpected Bot result: %#v", messenger.texts)
+	}
+}
+
+// Task IDs are project-scoped, and valid IDs may contain a literal dot.
+// Fetch complete one-record pages through the same wire client as the Bot.
+func TestReferenceProviderCompositeWorkPagination(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	_, c := startReference(t, ctx, `
+def row(pid,wid,owner):
+    return {"project_id":pid,"id":wid,"assignee":owner,"title":"Task","status":"todo"}
+m["WORK"][:] = [row("sample","10","ou_demo"), row("ops","10","ou_demo"), row("sample","20","ou_demo"),
+                row("sample","build.1","ou_other"), row("sample","next","ou_other")]
+`)
+	for _, tc := range []struct {
+		owner string
+		want  []string
+	}{
+		{"ou_demo", []string{"ops/10", "sample/10", "sample/20"}},
+		{"ou_other", []string{"sample/build.1", "sample/next"}},
+	} {
+		t.Run(tc.owner, func(t *testing.T) {
+			q := workbenchapi.Request{Subject: workbenchapi.Subject{Tenant: "demo-tenant", AppID: "demo-app", OpenID: tc.owner}, ProjectIDs: []string{"sample", "ops"}, Limit: 1}
+			var got []string
+			var firstCursor string
+			for {
+				p, e := c.Query(ctx, workbenchapi.Work, q)
+				if e != nil {
+					t.Fatalf("page %d: %v", len(got)+1, e)
+				}
+				if len(p.Work) != 1 || len(got) >= len(tc.want) {
+					t.Fatal("missing or repeated page")
+				}
+				got = append(got, p.Work[0].Project+"/"+p.Work[0].ID)
+				if p.Next == "" {
+					break
+				}
+				if len(got) == 1 {
+					firstCursor = p.Next
+				}
+				q.Cursor = p.Next
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("complete pages: got %v, want %v", got, tc.want)
+			}
+			// Neither a different operation nor an unknown position silently
+			// returns an empty last page or the beginning of another query.
+			q.Cursor = firstCursor
+			if _, err := c.Query(ctx, workbenchapi.Projects, q); workbenchapi.ClassifyFailure(err) != workbenchapi.FailureQuery {
+				t.Fatalf("cursor from /work reused for /projects: %v", err)
+			}
+			q.Cursor = "no_such_position"
+			if _, err := c.Query(ctx, workbenchapi.Work, q); workbenchapi.ClassifyFailure(err) != workbenchapi.FailureQuery {
+				t.Fatalf("stale cursor: %v", err)
+			}
+		})
 	}
 }

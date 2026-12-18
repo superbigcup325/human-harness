@@ -2,9 +2,12 @@ package workbenchapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -101,5 +104,45 @@ func TestProviderResponseBoundary(t *testing.T) {
 				t.Fatal("failed page returned partial data or upstream text")
 			}
 		})
+	}
+}
+
+func TestQueryFailureCategories(t *testing.T) {
+	const privateBody = "provider private diagnostic"
+	for _, tc := range []struct {
+		code int
+		want FailureKind
+	}{
+		{400, FailureQuery}, {401, FailureCredentials}, {403, FailureForbidden},
+		{422, FailureQuery}, {429, FailureRateLimited}, {503, FailureUnavailable},
+		{404, FailureProtocol}, {307, FailureProtocol}, {200, FailureProtocol},
+	} {
+		t.Run(strconv.Itoa(tc.code), func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(privateBody))
+			}))
+			defer s.Close()
+			p, err := client(t, s.URL).Query(t.Context(), Projects, query())
+			if err == nil || ClassifyFailure(fmt.Errorf("query: %w", err)) != tc.want || !reflect.DeepEqual(p, Result{}) {
+				t.Fatalf("status %d: empty page and classified error required; got %+v %v", tc.code, p, err)
+			}
+			if strings.Contains(err.Error(), privateBody) || strings.Contains(err.Error(), s.URL) || strings.Contains(err.Error(), fakeToken) {
+				t.Fatal("query diagnostic contains private provider data")
+			}
+		})
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	s.Close()
+	c := client(t, s.URL)
+	if _, e := c.Query(t.Context(), Work, query()); ClassifyFailure(e) != FailureUnavailable || strings.Contains(e.Error(), s.URL) {
+		t.Fatalf("unreachable provider: %v", e)
+	}
+	if _, e := c.Query(t.Context(), Work, Request{}); ClassifyFailure(e) != FailureQuery {
+		t.Fatalf("invalid local request: %v", e)
+	}
+	if ClassifyFailure(nil) != FailureUnknown || ClassifyFailure(errors.New("other")) != FailureUnknown {
+		t.Fatal("unrelated or absent error classified as provider failure")
 	}
 }

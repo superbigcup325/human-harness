@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runnable Workbench v1 template. Synthetic, read-only data; stdlib only."""
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -35,15 +36,25 @@ def query(route, body):
     if local_acl is None:
         raise PermissionError
     scope = local_acl.intersection(ids)  # Never trust the bot-supplied scope by itself.
+    query_key = [route, sub["tenant"], sub["app_id"], sub["open_id"], sorted(scope)]
+
+    def page_cursor(row):
+        # A position, not a credential. Keep it within the wire format even
+        # when work IDs contain dots, reach their size limit or repeat by project.
+        key = [query_key, row.get("project_id"), row["id"]]
+        return hashlib.sha256(json.dumps(key, separators=(",", ":")).encode()).hexdigest()
+
     if route == ROUTES[0]:
         rows = [{"id": p, "name": PROJECTS[p]} for p in sorted(scope)]
     else:
-        rows = sorted((w for w in WORK if w["project_id"] in scope and w["assignee"] == sub["open_id"]), key=lambda w: w["id"])
-    # This fixture's IDs are globally unique and URL-safe. Authorization and owner
-    # filtering happen before pagination on every call; a cursor grants no access.
-    rows = [r for r in rows if r["id"] > cursor]
-    page = rows[:limit]
-    return {"items": page, "next_cursor": page[-1]["id"] if len(rows) > limit else ""}
+        rows = sorted((w for w in WORK if w["project_id"] in scope and w["assignee"] == sub["open_id"]), key=lambda w: (w["id"], w["project_id"]))
+    start = 0
+    if cursor:
+        start = next((i + 1 for i, row in enumerate(rows) if page_cursor(row) == cursor), None)
+        if start is None:
+            raise ValueError  # Stale position or a cursor for a different query.
+    page = rows[start:start + limit]
+    return {"items": page, "next_cursor": page_cursor(page[-1]) if start + len(page) < len(rows) else ""}
 
 
 class Handler(BaseHTTPRequestHandler):

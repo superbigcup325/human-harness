@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -100,13 +99,13 @@ func decode[T any](buf []byte, q Request, valid func(T) (string, bool)) (page[T]
 	d := json.NewDecoder(bytes.NewReader(buf))
 	d.DisallowUnknownFields()
 	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || p.Items == nil || len(p.Items) > q.Limit || !ValidCursor(p.Next) || (p.Next != "" && (p.Next == q.Cursor || len(p.Items) == 0)) {
-		return p, errors.New("invalid provider page")
+		return p, failure(FailureProtocol, "invalid provider page")
 	}
 	seen := map[string]bool{}
 	for _, x := range p.Items {
 		key, ok := valid(x)
 		if !ok || seen[key] {
-			return p, errors.New("invalid or out-of-scope provider item")
+			return p, failure(FailureProtocol, "invalid or out-of-scope provider item")
 		}
 		seen[key] = true
 	}
@@ -116,44 +115,47 @@ func decode[T any](buf []byte, q Request, valid func(T) (string, bool)) (page[T]
 func (c *Client) Query(ctx context.Context, op Operation, q Request) (Result, error) {
 	var empty Result
 	if op != Projects && op != Work || !singleLine(q.Subject.Tenant, 160) || !singleLine(q.Subject.AppID, 160) || !singleLine(q.Subject.OpenID, 160) || len(q.ProjectIDs) == 0 || !ValidCursor(q.Cursor) || q.Limit < 1 || q.Limit > PageSize {
-		return empty, errors.New("invalid provider request")
+		return empty, failure(FailureQuery, "invalid provider request")
 	}
 	scope := map[string]bool{}
 	for _, id := range q.ProjectIDs {
 		if !projectIDPattern.MatchString(id) || scope[id] {
-			return empty, errors.New("invalid project scope")
+			return empty, failure(FailureQuery, "invalid project scope")
 		}
 		scope[id] = true
 	}
 	body, e := json.Marshal(q)
 	if e != nil {
-		return empty, e
+		return empty, failure(FailureQuery, "cannot encode provider request")
 	}
 	if len(body) > 32<<10 {
-		return empty, errors.New("provider request too large")
+		return empty, failure(FailureQuery, "provider request too large")
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/workbench/v1/"+string(op), bytes.NewReader(body))
 	if e != nil {
-		return empty, errors.New("invalid provider request")
+		return empty, failure(FailureQuery, "invalid provider request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	res, e := c.http.Do(req)
 	if e != nil {
-		return empty, errors.New("workbench provider unavailable")
+		return empty, failure(FailureUnavailable, "workbench provider unavailable")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return empty, fmt.Errorf("workbench provider returned HTTP %d", res.StatusCode)
+		return empty, httpFailure(res.StatusCode)
 	}
 	mt, _, e := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if e != nil || mt != "application/json" {
-		return empty, errors.New("invalid provider content type")
+		return empty, failure(FailureProtocol, "invalid provider content type")
 	}
 	buf, e := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if e != nil || len(buf) > maxResponse || !utf8.Valid(buf) {
-		return empty, errors.New("invalid provider response")
+	if e != nil {
+		return empty, failure(FailureUnavailable, "workbench provider response interrupted")
+	}
+	if len(buf) > maxResponse || !utf8.Valid(buf) {
+		return empty, failure(FailureProtocol, "invalid provider response")
 	}
 	if op == Projects {
 		p, e := decode(buf, q, func(x Project) (string, bool) { return x.ID, scope[x.ID] && singleLine(x.Name, 160) })
