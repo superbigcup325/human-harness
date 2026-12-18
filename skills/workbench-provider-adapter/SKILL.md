@@ -17,6 +17,16 @@ Read the current OpenAPI or routes, service-level authorization, user/project ma
 
 Record a path, symbol, test, or documented contract for each conclusion. If no source or contract is available, say what is missing; do not label the interface compatible by guessing.
 
+## Confirm the expected behavior
+
+Before recommending edits, state the caller-visible behavior in one or two concrete examples: who asks, for which project, what returns, and what must not happen. Check that it is clear whether the user wants assessment or implementation, what stays unchanged, and how they will recognize success.
+
+- If an unresolved choice would change the route, authorized audience, visible fields, or acceptance criteria, ask one focused question with concrete options. Keep inspecting unaffected parts; do not implement the disputed behavior until confirmed.
+- If the expected behavior is already clear, don't introduce a confirmation round just for the process. Verify it with a sanitized fixture when possible, then show **expected vs. observed** and the resulting verdict. If a result still needs the user's judgment, show it in the same conversation and ask them to confirm that specific result.
+- Do not treat existing behavior, a passing mock, or silence as approval of a changed requirement. Clearly separate **confirmed expectation**, **observed result**, and **not yet verified**.
+
+For example: “When Alice asks for her Android work, query only the Android provider, return only her Android assignments, and make no request to the ops provider. Does that match your expectation?” If the user already specified this, run the equivalent fixture and show the actual rows and provider call counts rather than asking again.
+
 ## Pick the smallest valid change
 
 | Evidence | Recommendation |

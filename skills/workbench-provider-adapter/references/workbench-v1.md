@@ -45,3 +45,5 @@ The resulting work URL is `https://desk.example.invalid/integrations/my-work`. O
 ## Report a useful verdict
 
 For each operation, identify the current method/path or internal query, the target method/path, identity and permission evidence, fields/status/cursor transforms, and which code would change. Then show the local project binding, no-fan-out behavior if applicable, and a short test ledger: **passed**, **failed**, **not run**, or **blocked**. If authorization or pre-pagination scoping cannot be shown, the result is not ready.
+
+When handing back acceptance, use a compact record: **scenario**, **confirmed or proposed expectation**, **actual result and evidence**, **verdict**. Example with synthetic data: “Alice asks for Android work; expected only Alice's Android tasks and zero calls to Ops; mock returned one matching task, Android called once, Ops called zero times; passed locally, live tenant not tested.”
