@@ -1,8 +1,10 @@
-# Feishu 入站事件的持久化边界
+# Durability boundary for inbound Feishu events
 
-这个模块沿用了候选分支 `candidate/durable-inbox`（`30b51cb`）的 SQLite 租约、事件去重和退避机制。旧候选只存消息引用；现在适配器把已通过租户、来源、触发条件和权限检查的最小输入加密后入队。普通群消息和完整 SDK 回调不入库，私聊/群聊按各自授权处理。处理消息不依赖另行开通飞书读历史权限。
+English · [简体中文](README.zh-CN.md)
 
-- 一个收件箱对应一个 bot 部署，使用独立的私有目录、0600 SQLite 文件和部署专用的 32 字节密钥。AES-GCM 的认证数据绑定事件、租户、对话、作者、消息和时间；密钥不写入数据库，已有库使用错误密钥会拒绝打开。索引需要的来源 ID 是明文元数据，不是匿名数据。
-- `queued → dispatching → done`。执行前再次核查权限，撤权、成功或核对结案都会清除正文和来源，只留短期去重键。模型与工单动作在接收回调之外执行。回调中确定落库失败不能返回成功；SDK 发送失败响应不代表平台必定重投。
-- 同一会话按入库顺序处理。进入业务处理前的临时错误会退避；进程中断可在租约到期后重领。超过预算为 `failed`，运维可显式重放。已进入业务处理而结果不明为 `uncertain`：先核对，确认没有产生副作用才能重排；不确定时不要重发。该会话后续工作暂等，其他会话可继续。
-- 默认正文窗口从事件发生开始计一小时，去重键留一天，4 次安全尝试；总行数（含去重键）上限 1024，单条密文加密前的 JSON 上限 16 KiB。容量满拒绝新工作而不丢已接受工作。过期行在服务运行或下次打开后的清理/领取中删除；关机时无法主动擦除。密钥和加密数据的备份也应遵守保留期。
+This module builds on the SQLite lease, deduplication, and backoff design of `candidate/durable-inbox` (`30b51cb`). That candidate stored references only. The current adapter queues encrypted minimal input after validating tenant, source, trigger, and permissions. It does not persist ordinary group messages or full SDK callbacks. Handling newly received messages does not require history-read permission.
+
+- Each bot deployment has a separate inbox in a private directory with a mode-0600 SQLite file and a dedicated 32-byte key. AES-GCM authenticates event, tenant, conversation, author, message, and time. The key is never in the database; the wrong key prevents opening it. Indexed source IDs are plaintext metadata, not anonymous data.
+- Events move from `queued` to `dispatching` to `done`. Permissions are checked again before execution. Revocation, success, or resolution removes content and source fields, leaving a short-lived deduplication key. Model and ticket work happen outside the receive callback. A failed write is not acknowledged as success, but failure does not guarantee platform redelivery.
+- Each conversation is handled in enqueue order. Transient errors before business processing use backoff; expired leases can be reclaimed. Exhausted events become `failed` and may be replayed explicitly. Unknown results after reaching business processing become `uncertain`. Check for side effects before requeueing; never retry an uncertain event blindly. Only that conversation is held.
+- Default retention is one hour from event time for content and one day for deduplication. There are four safe attempts, a total limit of 1,024 rows including deduplication keys, and 16 KiB maximum JSON input before encryption. A full inbox refuses new work rather than dropping accepted events. Cleanup runs while the service is open; it cannot erase records while stopped. Apply the same retention policy to backups and keys.

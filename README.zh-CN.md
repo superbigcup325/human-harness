@@ -18,11 +18,11 @@
 
 **私聊不用 @。** 直接问「安卓项目有哪些任务分给我？」或发 `/work android`；用 `/projects` 看可访问的项目。有多个候选时，Bot 会让你选。个人查询结果只回私聊，私聊不读取群历史。
 
-自然语言需要配置模型；斜杠命令也能用。见[指令速查](docs/commands.zh-CN.md)和[意图工作流](docs/intent-workflow.md)。
+自然语言需要配置模型；斜杠命令也能用。见[指令速查](docs/commands.zh-CN.md)和[意图工作流](docs/intent-workflow.zh-CN.md)。
 
 ## 默认只启动 Bot
 
-第一次创建飞书测试应用，可运行 `bash scripts/feishu-pair.sh`，按[向导扫码和绑定私聊](docs/feishu-pair.md)。已有应用可直接按下面的步骤配置。
+第一次创建飞书测试应用，可运行 `bash scripts/feishu-pair.sh`，按[向导扫码和绑定私聊](docs/feishu-pair.zh-CN.md)。已有应用可直接按下面的步骤配置。
 
 1. 复制 `config.example.json` 为 `config.json`，复制 `.env.example` 为 `.env`。配置飞书应用、租户、项目成员和群绑定。设置 `FEISHU_APP_SECRET` 和至少 32 字符的随机 `WORKBENCH_SESSION_KEY`。
 2. 在飞书测试租户开启 Bot 和长连接事件订阅，把机器人加入已绑定项目的群，然后启动：
@@ -31,7 +31,7 @@
    docker compose up --build -d
    ```
 
-内置网页工作台**默认关闭**。只跑 Bot 时不监听 HTTP，用飞书私聊或群 @ 验证，不要用 `/healthz` 判断 Bot 是否在线。见[验收说明](docs/acceptance.md)。
+内置网页工作台**默认关闭**。只跑 Bot 时不监听 HTTP，用飞书私聊或群 @ 验证，不要用 `/healthz` 判断 Bot 是否在线。见[验收说明](docs/acceptance.zh-CN.md)。
 
 ## 工作台怎么选
 
@@ -46,12 +46,20 @@ curl -fsS http://127.0.0.1:8080/healthz
 
 **外部工作台。** 一只 Bot 可以给不同项目绑定不同后端。给项目配置描述和工作台 ID；每家工作台各自配置地址、凭据引用，可选 `path_prefix` 和 `paths`。例如前缀为 `/api/v2`、工作查询路径为 `/issues/assigned`，就调用 `POST /api/v2/issues/assigned`，请求和响应格式不变。
 
-外部接口**只读**，一次查询只发给选中的工作台，不会群发给所有后端。确认后的工单仍写入 Human Harness，不会在外部系统建单或改状态。见[接口契约](docs/workbench-v1.md)和[两家工作台配置示例](docs/workbench-v1.multi.example.json)。
+外部接口**只读**，一次查询只发给选中的工作台，不会群发给所有后端。确认后的工单仍写入 Human Harness，不会在外部系统建单或改状态。见[接口契约](docs/workbench-v1.zh-CN.md)和[两家工作台配置示例](docs/workbench-v1.multi.example.json)。
+
+## 文档
+
+- [飞书扫码接入](docs/feishu-pair.zh-CN.md)
+- [指令速查](docs/commands.zh-CN.md)和[意图路由](docs/intent-workflow.zh-CN.md)
+- [讨论总结与持久收件](docs/feishu-discussion-inbox.zh-CN.md)
+- [外部工作台接口](docs/workbench-v1.zh-CN.md)和[适配 Skill](skills/workbench-provider-adapter/SKILL.zh-CN.md)
+- [验收说明](docs/acceptance.zh-CN.md)和[仓库协作说明](AGENTS.zh-CN.md)
 
 ## 配置与测试
 
-- **模型：** 可用 Claude 或 [OpenAI 兼容接口](docs/model-api.md)。示例项目默认禁用外部模型，只为需要的项目开启。
-- **聊天历史：** 按项目[授权后按需读取](docs/feishu-discussion-inbox.md)，不后台收集。也可以把要总结的文字放在 `/summary` 后，不授予历史权限。
-- **本机调试：** 用[本机 Bot 调试入口](docs/debug-bot.md)模拟消息、查看文字和卡片，并接 Mock 工作台，不用真实飞书账号。
+- **模型：** 可用 Claude 或 [OpenAI 兼容接口](docs/model-api.zh-CN.md)。示例项目默认禁用外部模型，只为需要的项目开启。
+- **聊天历史：** 按项目[授权后按需读取](docs/feishu-discussion-inbox.zh-CN.md)，不后台收集。也可以把要总结的文字放在 `/summary` 后，不授予历史权限。
+- **本机调试：** 用[本机 Bot 调试入口](docs/debug-bot.zh-CN.md)模拟消息、查看文字和卡片，并接 Mock 工作台，不用真实飞书账号。
 
 源码按 [PolyForm Noncommercial 1.0.0](LICENSE) 许可用于非商业用途。

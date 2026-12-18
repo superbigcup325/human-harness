@@ -1,5 +1,7 @@
 # Local Bot debugging
 
+English · [简体中文](debug-bot.zh-CN.md)
+
 To test conversation behavior and workbench routing without Feishu, run the dedicated `debug-bot` command. It is **not** registered on the regular HTTP server. It listens on a numeric loopback address only, requires a separate bearer token, and creates a temporary SQLite database. It refuses live Feishu settings, external provider addresses, and non-debug provider credential references. No real model is called.
 
 ## One-command smoke test

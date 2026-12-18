@@ -1,59 +1,56 @@
-# 可替换工作台查询接口：Workbench v1
+# Workbench v1: external query contract
 
-Human Harness **作为调用方**；自建工单系统、表格后台或任意语言编写的工作台**作为查询服务**。Bot 不打开对方的页面，不要求对方使用本仓的数据库、Go 或前端。不做集中式内置面板。当前契约仅提供项目和个人工作两项只读查询，不建单、不更新状态、不让模型选地址。原网页和 `/ticket` 草稿确认流程均不变。
+English · [简体中文](workbench-v1.zh-CN.md)
 
-## 多工作台接入
+Human Harness is the **caller**. A ticket system, spreadsheet backend, or workbench can be the **provider**, regardless of its language, UI, or database. The contract offers two read-only operations, for projects and personal assignments. It does not create tickets, update status, or let a model select an endpoint. The web UI and local `/ticket` confirmation workflow are unchanged.
 
-1. 每个服务实现下方的两个只读 POST 操作。可用[独立 Python 标准库模板](../examples/workbench-provider/server.py)起步，替换示例身份、项目权限和工作查询。模板仍使用默认协议路径并监听 `127.0.0.1`；需要自定义路径的部署可在 HTTPS 反向代理里转发到默认路径，或自行写适配器，不需要改模板。
-2. 参考[双工作台配置](workbench-v1.multi.example.json)，在 Bot 配置加入按服务 ID 索引的 `workbench_providers`。在本地 `projects[]` 给需要查询的项目设置 `workbench_provider_id`，用可选的 `workbench_project_id` 指定远端 ID（省略时用本地 ID），可用 `description` 提供项目简介。项目权限仍按本地项目配置判断。
-3. 为每家服务单独配置专用随机令牌（至少 32 个字符，无空格）。`token_env` 是环境变量**名称**，须符合 `WORKBENCH_PROVIDER_*_TOKEN`；Bot 从该变量或其对应的 `_FILE` 变量读取令牌。不把令牌写进 JSON，也不复用飞书或会话密钥。远端服务配置相匹配的令牌；若用 Python 模板，由模板自己的进程通过其 `WORKBENCH_PROVIDER_TOKEN` 读取。没有配置工作台时，不发出工作台请求。
+## Connect multiple providers
 
-| 配置示例中的本地项目 | 服务 | 向服务发送的项目 ID | 项目 / 工作最终路径 |
-|---|---|---|---|
+1. Implement both read-only POST operations. Start with the [standalone Python standard-library example](../examples/workbench-provider/server.py) and replace its fixture identities, access rules, and queries. The example listens on `127.0.0.1` at the default routes. For custom paths, either forward through a reverse proxy or implement a thin adapter.
+2. Use the [two-provider configuration](workbench-v1.multi.example.json). Name each entry in `workbench_providers`; on each local project set `workbench_provider_id`, optionally `workbench_project_id` (defaults to the local ID), and optionally `description`. The local project still controls access.
+3. Give each provider a separate random token, at least 32 characters without spaces. Set `token_env` to an environment variable **name** matching `WORKBENCH_PROVIDER_*_TOKEN`. Supply the token through that variable or its `_FILE` equivalent outside JSON. Never reuse a Feishu or session secret. The Python example reads its own matching token from `WORKBENCH_PROVIDER_TOKEN`. No configured provider means no external requests.
+
+| Local project | Provider | Remote project ID | Actual project / work paths |
+| --- | --- | --- | --- |
 | `ops` | `ops-desk` | `operations` | `/workbench/v1/projects` / `/workbench/v1/work` |
 | `research` | `lab-desk` | `research` | `/gateway/catalog/projects` / `/gateway/tasks/assigned` |
 
-`origin` 为 HTTPS 根地址；开发可用数字回环 HTTP（容器中的回环指容器自身）。可选 `path_prefix` 拼在完整操作路径前面；`paths.projects`、`paths.work` 分别覆盖整个默认操作路径，不是别名列表，也不会自动扫描其它端点。非空路径由以 `/` 开头的一个或多个非空 ASCII 段组成，段内允许字母、数字和 `._~-`。拒绝 `//`、末尾斜杠、绝对 URL、单独的 `.` / `..` 段、百分号编码、反斜杠、查询串、片段和相同的两个端点。
+Use an HTTPS origin. For development, numeric loopback HTTP is allowed; loopback inside a container is the container itself. An optional `path_prefix` precedes either whole operation path; `paths.projects` and `paths.work` replace their default paths. They are not alias lists, and the bot does not discover routes. Paths use nonempty ASCII segments separated by slashes, with letters, digits, and `._~-` in each segment. A path must start with `/`. Reject duplicate slashes, trailing slashes, absolute URLs, standalone dot segments, percent escapes, backslashes, query strings, fragments, and identical operation paths.
 
-### 飞书私聊查询
+### Feishu direct messages
 
-- `/projects` 仅列有本地权限且已绑定工作台的项目（本地 ID、名称、简介），不调用远端。用 `/projects PROJECT_ID [CURSOR]` 查询该项目在远端的可见记录。
-- `/work [PROJECT_ID] [CURSOR]` 查询一个项目指派给当前账号的工作，包括已完成项。只有一个可访问候选时可以省略 ID；有多个候选且未指定项目，或指定项不明确时，Bot 请用户选明项目，不并发查多个服务，也不透露未授权项目。翻页按 Bot 提示回传原操作的项目和游标。
-- 私聊自然语言查询只可按明确的本地名称或 ID 从已授权项目中选一个。自然语言未匹配到项目时，返回可见选项，不会把拼错或未绑定的项目当作唯一工作台；只有裸命令 `/work` 会自动取唯一候选。地址和凭据不交给模型。项目群不查询个人工作；建单仍走本地草稿和确认，不向工作台写入。
+- `/projects` lists permitted local projects with a provider binding, without a network request. Use `/projects PROJECT_ID [CURSOR]` for a scoped remote lookup.
+- `/work [PROJECT_ID] [CURSOR]` lists assignments, including completed work, for one authorized project. Only bare `/work` can select a single visible candidate automatically. When the project is ambiguous, ask for a selection. Never fan out or reveal unauthorized projects. To page, repeat the original operation with the project and cursor shown by the bot.
+- Natural-language queries match one authorized local name or ID explicitly; an unknown or misspelled name falls back to visible choices, not a provider call. Models never receive addresses or credentials. Groups cannot query personal assignments. Ticket creation remains local and requires confirmation.
 
-### 旧配置保持兼容
+### Legacy configuration
 
-继续使用 `"workbench_provider":{"origin":"https://work.example.invalid","projects":["sample","ops"]}` 时，不需要为项目添加绑定，也不改变命令。两个 ID 都必须存在于本地 `projects` 中；旧模式用单独的 `WORKBENCH_PROVIDER_TOKEN`（或 `WORKBENCH_PROVIDER_TOKEN_FILE`）和原项目白名单。私聊仍用 `/projects [CURSOR]` / `/work [CURSOR]` 查询原来的授权范围。新旧模式不要混配。
+The original single `workbench_provider` with `origin` and a `projects` allowlist still works. Every ID must exist in local `projects`. Use `WORKBENCH_PROVIDER_TOKEN` or its `_FILE` equivalent. The original `/projects [CURSOR]` and `/work [CURSOR]` behavior is unchanged. Do not mix the two configuration modes.
 
-## HTTP 契约
+## HTTP operations
 
-| 只读操作 | 默认路径 | `items` 元素 |
-|---|---|---|
-| 查询当前账号可见项目 | `POST /workbench/v1/projects` | `{"id":"sample","name":"示例项目"}` |
-| 查询指派给当前账号的工作 | `POST /workbench/v1/work` | `{"id":"10","project_id":"sample","title":"核对需求","assignee":"ou_demo","status":"todo"}` |
+| Read-only operation | Default route | Example `items` entry |
+| --- | --- | --- |
+| List projects visible to the caller | `POST /workbench/v1/projects` | `{"id":"sample","name":"Example project"}` |
+| List work assigned to the caller | `POST /workbench/v1/work` | `{"id":"10","project_id":"sample","title":"Check requirements","assignee":"ou_demo","status":"todo"}` |
 
-POST 只为把身份与范围放在请求体而不是 URL；两个端点必须无副作用。每次请求头为 `Authorization: Bearer <专用令牌>`、`Content-Type: application/json`、`Accept: application/json`。请求体示例：
+POST keeps identity and scope out of the URL; both operations must be side-effect free. Send a dedicated bearer token and `Content-Type: application/json` and `Accept: application/json`. Example legacy request (multi-provider mode sends the single mapped remote project ID):
 
 ```json
 {"subject":{"tenant":"demo-tenant","app_id":"demo-app","open_id":"ou_demo"},"project_ids":["sample","ops"],"limit":10,"cursor":""}
 ```
 
-上例为旧模式的请求；多工作台模式只发送选中项目映射后的一个远端 ID。服务先验证 Bot 凭据，再按 `(tenant, app_id, open_id)` 查自己的真实用户。飞书 `open_id` 不是跨应用通用账号。以自己的实时项目权限与传入项目标识**取交集**，`work` 还需按指派人过滤，最后才分页。不要仅验证服务令牌就开放跨租户或跨项目数据。返回 `200 application/json`，例如：
+Authenticate the service, then map the full `(tenant, app_id, open_id)` tuple to a real account. A Feishu `open_id` is app scoped. Intersect the requested IDs with current permissions, filter work by mapped assignee, **then** paginate. A valid token alone never authorizes access to an account or project.
 
-```json
-{"items":[{"id":"10","project_id":"sample","title":"核对需求","assignee":"ou_demo","status":"todo"}],"next_cursor":""}
-```
+Return `200 application/json`, with `{"items":[]}` for an empty result. Omit `next_cursor` or return an empty string on the final page. Do not duplicate keys or return empty intermediate pages. Page size is 1–10. Bind opaque cursors to the subject, operation, and project scope and recheck access on each page. Cursors use 1–128 letters, digits, underscores or hyphens; they cannot contain secrets or serve as credentials. A work ID is unique only within a project and is not itself a cursor. Reject invalid or stale cursors with 400; retry without a cursor to restart paging.
 
-- 无结果返回 `items: []`；`next_cursor` 为空（或省略）表示末页。每页 1–10 条；不重复项目/工作键，不返回无数据但需翻页的页。游标（若有）仅限 1–128 位 `A–Z a–z 0–9 _ -`，不应包含秘密或用作权限凭证。按稳定顺序分页，游标绑定账号、操作和项目范围；每页重新校验身份和权限。工作标识只在项目内唯一，可能含点号，不能直接用作游标。模板用项目标识和工作标识共同确定记录，返回不透明游标；切换查询、访问范围变化或上一页末项消失时，旧游标返回 400。重新发送不带游标的原命令，从第一页开始。
-- 项目标识为 1–48 位 `A–Z a–z 0–9 _ -`；工作标识为 1–80 位，另允许 `.`。名称和标题为 1–160 字的单行纯文本；状态为 `todo` / `in_progress` / `done`。不要附加可执行动作、链接按钮或发送目标。响应最多 64 KiB，请求最多 32 KiB。
-- 输入错误 400，令牌错误 401，未知身份／无权调用 403，限流 429，暂时不可用 503。Bot 不跟随重定向、不回显响应原文、不回退到模型或工单写入。任一条目越界、格式不符或超时（5 秒），整页拒绝。不把 Provider 凭据交给用户。
-- 对接排错：401 检查部署两端的专用凭据；403 核对账号映射和项目授权；429 或 5xx/连接失败时稍后重试。404/重定向、错误的内容类型或不符合 v1 的数据，应检查配置的根地址和协议实现。不要把错误响应的原文发回聊天。
-- 传给此服务的只有查询主体、已授权的项目标识、页大小与游标，不含聊天正文、消息／群 ID、草稿、飞书 token。接入清单需由部署者明确配置；它与是否启用外部语言模型是两件事。Bot 和 Provider 的授权同时生效。v1 为封闭字段集合；不兼容变更引入新路径版本，而非改变现有字段含义。
+Project IDs use the same character set as cursors, length 1–48. Work IDs allow dots as well, length 1–80. Names and titles are single-line plain text, length 1–160 characters. Valid statuses are `todo`, `in_progress`, and `done`. Do not return executable actions, link buttons, or destinations. Maximum request and response sizes are 32 KiB and 64 KiB respectively. Return 400 for bad input, 401 for bad credentials, 403 for unknown or forbidden subjects, 429 for rate limits, and 503 for outages.
 
-## 不用飞书验证模板
+The caller rejects redirects, out-of-scope or malformed results, and timeouts (five seconds), without echoing the provider body or falling back to another system. Check credentials on a 401, account mapping and permissions on a 403, and paths and data shape on a 404, redirect, or invalid response. Retry temporary outages later. No chat body, message or group ID, draft, or Feishu token is sent. Both local and provider authorizations apply. Keep v1 fields closed; use a new versioned path for incompatible changes.
+
+## Try the loopback example
 
 ```sh
-# 同一 shell 中生成临时凭据；不要在聊天中粘贴其内容。
 export WORKBENCH_PROVIDER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3 examples/workbench-provider/server.py --port 8091 &
 pid=$!
@@ -64,6 +61,4 @@ printf 'Authorization: Bearer %s\n' "$WORKBENCH_PROVIDER_TOKEN" | \
 kill "$pid"
 ```
 
-这里应只返回一条自己的工作和下一页游标。参考代码中的 `demo-*` 不是实际账号；真正接入需配置本地项目与真实身份映射。`go test ./internal/workbenchapi ./internal/intake` 包含真实回环 HTTP 与查询边界测试；不接生产租户。机器可读契约见 [workbench-v1.openapi.json](workbench-v1.openapi.json)。
-
-要同时联调 Bot 命令、项目路由和两家模拟工作台，不用申请飞书权限，见[本机 Bot 调试入口](debug-bot.md)。
+Expect one matching assignment and a cursor. The demo identity is synthetic. `go test ./internal/workbenchapi ./internal/intake` covers loopback and scope boundaries. See the [OpenAPI schema](workbench-v1.openapi.json) and [local bot debugging](debug-bot.md) for end-to-end routing with two fixtures.

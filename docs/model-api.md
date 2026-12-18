@@ -1,5 +1,7 @@
 # Optional model API configuration
 
+English · [简体中文](model-api.zh-CN.md)
+
 Human Harness can extract ticket fields and select excerpts for discussion summaries through Claude or an OpenAI-compatible Chat Completions endpoint. A model does not create or modify tickets on its own. Projects with `no_external_model: true` do not send text to either provider.
 
 To select a compatible endpoint, add this optional object to your deployment configuration:

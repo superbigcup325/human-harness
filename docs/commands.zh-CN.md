@@ -27,6 +27,6 @@
 | `/projects 项目ID [游标]` | 查询该项目的远端记录。 |
 | `/work [项目ID] [游标]` | 查询一个项目里分配给你的工作。只有一个可选项目时可以省略 ID。 |
 
-这些[只读工作台查询](workbench-v1.md)只能在私聊使用。填写本地项目 ID，翻页时按 Bot 的提示输入命令。若部署仍使用旧的单工作台配置 `workbench_provider`，请照旧用 `/projects [游标]` 或 `/work [游标]`。
+这些[只读工作台查询](workbench-v1.zh-CN.md)只能在私聊使用。填写本地项目 ID，翻页时按 Bot 的提示输入命令。若部署仍使用旧的单工作台配置 `workbench_provider`，请照旧用 `/projects [游标]` 或 `/work [游标]`。
 
-测试接入和运维命令另见[测试机器人绑定](feishu-pair.md)及[讨论总结与收件恢复](feishu-discussion-inbox.md)。
+测试接入和运维命令另见[测试机器人绑定](feishu-pair.md)及[讨论总结与收件恢复](feishu-discussion-inbox.zh-CN.md)。

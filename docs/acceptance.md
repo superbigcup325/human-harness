@@ -1,45 +1,42 @@
-# 首版验收清单
+# Acceptance checklist
 
-默认部署只启动已配置的 Bot，不监听网页端口。需要验收 Web 时，设置 `web.enabled: true`，并在 Compose 命令追加 `-f compose.web.yaml`（同时指定 `-f compose.yaml`）。仓库的 `scripts/docker-smoke.sh` 会自动启用这套隔离验收配置。
+English · [简体中文](acceptance.zh-CN.md)
 
-验收分三层。离线测试不会登录飞书，不会用 Claude 真账号，也不会给真实群发消息。
+The default deployment runs the configured bot without listening for web requests. For web testing, set `web.enabled: true` and use both Compose files (`-f compose.yaml -f compose.web.yaml`). The Docker smoke script uses isolated fixtures and enables the web explicitly. Offline tests do not sign in to Feishu, use real model accounts, or send to groups.
 
-## 本地测试与样例
+## Local checks
 
 ```sh
 go test -race ./...
 go vet ./...
 (cd frontend && npm ci && npm run build)
+bash scripts/feishu-pair-smoke.sh
 ```
 
-- Web：无会话访问 API 返回登录提示；不带请求令牌不能写；项目访问在服务端核验。创建草稿不建单，改过草稿后旧版本确认失败，重复点击只产生一个编号。
-- Bot：默认不解析未触发的群聊；完整需求也必须给人预览并确认；缺 P0–P3 或截止日期会追问。项目禁用外部模型时改走网页手动录入。Bot 对群的访问由加入且绑定的会话决定，不应请求不必要的群读取权限。
-- 重复触发：同一条消息先 @ 再加指定表情（或反过来）只产生一份草稿；重复投递同一条补充不升草稿版本，原确认卡仍可用。如果第一次发卡失败，重投已落库的消息只补发当前待发提示，不再调用模型，也不自动建单。
-- 工单：可访问项目之间不串数据；可在同项目追加；不自动替人确认相似工单。负责人、被指派人可改状态；改派和优先级只允许负责人。
-- 卡片工具：本地预览可选择飞书、Telegram 和纯文本降级；模型接口无目的地字段，也没有真实发送和改工单权限。没有打开 Telegram Messenger。
+- **Web:** Unauthenticated API access asks the user to sign in. Writes require a request token and server-side project permission. A draft is not a ticket. An edited draft invalidates old confirmation cards, and repeated confirmation creates only one ticket.
+- **Bot:** Ordinary group discussion is not processed by default. Even complete requests require the requester's confirmation; missing priority or deadline is clarified. When external models are disabled, test manual web capture if enabled. Group access depends on the actual bound conversation and does not require unnecessary history permissions.
+- **Retries:** In legacy intake, an @ mention and a configured reaction on the same message produce only one draft. Duplicate edits do not advance the version. After the draft and pending prompt are persisted, a redelivery can resume a failed reply without another model call or automatic ticket creation.
+- **Tickets:** Do not leak data across projects or append without confirmation. An authorized owner or assignee can update status. Only the owner can change assignment or priority.
+- **Card previews:** Check Feishu, Telegram, and text fallback locally. Preview tools cannot send or modify tickets. No real Telegram bot runs.
+- **QR wizard:** Check new registration, failed binding, resume, and exit with mocks. This does not verify a live Feishu tenant.
 
-## 容器与数据
+## Containers and persistence
 
 ```sh
 sh scripts/docker-smoke.sh
 ```
 
-脚本使用合成配置、独立 Compose 项目和独立数据卷，检查健康端点、编译好的 TS 静态包、重建容器后的卷保留。不接飞书租户。若环境没有实际运行 Docker daemon 的权限，使用 `--config-only` 验证 Compose 结构；这不等于容器验证通过。默认端口仅绑定宿主机回环，外部 HTTPS 入口由部署者配置。
+The script checks the health endpoint, built TypeScript assets, and volume persistence across container replacement with a synthetic configuration. `--config-only` checks Compose syntax when Docker is unavailable; it is not a container pass. The host HTTP port binds to loopback; the deployer owns HTTPS ingress.
 
-## 飞书测试租户（部署后运行）
+## Dedicated Feishu test tenant
 
-1. 注册真实 HTTPS 回调，在独立测试租户完成网页登录、退出、再次登录。用两个账号分别检查项目名单和项目群身份。
-2. 将测试 Bot 拉入绑定群，用 @、命令、表情和私聊分别提需求。卡片只允许提出者确认。校验旧草稿卡片、重复事件、非提出者点击和无效数据。
-3. 把已有成员移出项目群，确认群身份授予的访问撤销；对单独授权的人做对照。模拟群成员 API 不可用，不能因此放开访问。
-4. 用无敏感信息的需求进行 Claude 联调。另用合成邮箱、手机号、密钥样式的文本检查脱敏，确认未打开外部模型的项目不调用其接口。
-5. 验收 Bot 重启与事件重试。当前 MVP 的飞书入口队列有界、内存存储；重启可能丢失刚收到但尚未处理的消息。只有草稿变更、来源消息和待发提示都已落库后，才支持在收到同一消息的重投时恢复。不保证平台一定再投；若飞书已收下提示但本地没记下成功，可能重复显示同一张确认卡，不会因此创建第二张工单。正式依赖入口不丢事件之前，仍需持久化收件箱。
+1. If testing web, configure the real HTTPS callback and exercise login, logout, and re-login. Check membership using two test accounts. Use the same app for OAuth, bot, and membership queries because `open_id` is scoped to the app.
+2. Pair the test bot and verify DM `/help`. Add it to the bound test group and exercise an @ mention, command, and, in legacy mode, the configured reaction. Test stale and repeated confirmations, a different user clicking, and malformed input.
+3. Remove a group member and wait for membership refresh. Group-derived permission should disappear while explicitly granted access remains. A membership lookup failure must not grant access.
+4. Use synthetic model inputs, including email, phone, and credential-like text, to verify redaction. Confirm projects that disable external models make no outbound model request.
+5. Record platform delivery, model/draft processing, and confirmed ticket creation separately for default, explicit-trigger, and opt-in full-group modes. The project setting does not govern Feishu delivery itself.
+6. Test restart and retry in the mode in use. The default bounded in-memory queue can lose received but unprocessed events. With the optional [durable inbox](feishu-discussion-inbox.md), accepted eligible events survive a restart, but Feishu may not redeliver unaccepted ones. An uncertain reply can show a duplicate confirmation prompt; it must not create a second ticket.
 
-## 候选项
+## Separate or future behavior
 
-- 布局：台账适合逐条核对；看板适合扫进度；双栏工作台适合连续处理工单。三种版式共用账号和数据，不要求分别部署。
-- `candidate/card-rollout`：短效一次性草稿入口，适合让消息按钮跳到已授权的草稿。它目前不改变默认版行为。
-- 后续建议：持久化收件箱、项目通知策略、按项目到期清理草稿、确认后可导出审计记录。未列入本次正式入口。
-
-### 飞书投递不等于本地处理
-
-真实验收中让同一个飞书应用承担 OAuth、Bot 和群成员查询；飞书 `open_id` 是按应用分配的。在默认关闭全群处理、显式触发、开启全群处理三个场景下分开记录平台投递、应用调用模型或落草稿、确认建单三步。项目开关只控制应用处理，不改变飞书平台投递。两个用户保持原网页会话，移出群并等成员查询刷新后，仅群授权应失效，单独名单授权应保留。其他人不能代确认；提出者连点两次只有一单、一条创建审计。
+The records, board, and desk views share accounts and data. The `candidate/card-rollout` short-lived draft link does not change default behavior. Project notification policies and exportable audit records are not part of this checklist.

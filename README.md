@@ -48,6 +48,14 @@ Existing web deployments must opt in on upgrade. The data volume stays the same.
 
 External providers are **read-only**. Queries go to the selected provider, not to all of them. Confirmed tickets still belong to Human Harness; the bot does not create or update tickets in the external system. See the [provider contract](docs/workbench-v1.md) and [two-provider configuration example](docs/workbench-v1.multi.example.json).
 
+## Documentation
+
+- [Feishu setup and QR pairing](docs/feishu-pair.md)
+- [Command reference](docs/commands.md) and [intent routing](docs/intent-workflow.md)
+- [Discussion summaries and the durable inbox](docs/feishu-discussion-inbox.md)
+- [External workbench API](docs/workbench-v1.md) and [adapter skill](skills/workbench-provider-adapter/SKILL.md)
+- [Acceptance checklist](docs/acceptance.md) and [repository guide](AGENTS.md)
+
 ## Configure and test
 
 - **Model:** choose Claude or an [OpenAI-compatible API](docs/model-api.md). The sample project disables external models; enable them only where appropriate.

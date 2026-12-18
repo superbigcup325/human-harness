@@ -1,9 +1,11 @@
-# 工单卡片工具（可选、尚未接通真实发送）
+# Ticket card previews
 
-`Registry` 只公开一个给模型使用的工具 `preview_card`。只接受标题和正文，严格拒绝未知或重复字段。工具返回的 `Preview` 无发送、查找或写入能力。应用层仍应先脱敏、限制内容，检查项目与会话权限。
+English · [简体中文](README.zh-CN.md)
 
-可信宿主可调用 `Render(Feishu|Telegram|Text, preview, actions)`。输出中没有目的地。只有宿主生成不透明的动作引用后才有按钮：飞书用 `agent_card_ref`，Telegram 用前缀 `wb1:` 和同一引用（总长度不超过 64 字节）。两端的纯文字退化均不包含引用、命令或确认入口。这个独立模块并未改动现有飞书工单卡片，也不运行 Telegram bot。
+This optional module is not wired to live delivery. `Registry` exposes only `preview_card` to models. The tool accepts a title and body and rejects unknown or duplicate fields. A `Preview` cannot send, look up, or modify anything. The application still redacts and limits content and checks project and conversation access.
 
-后续接入时，用服务端的短引用表保持操作者、会话、项目、草稿版本和动作绑定，再调用现有的核心确认机制；不要做第二套写入逻辑。可以用 `go test ./internal/agenttools` 验证渲染、降级、大小限制及工具白名单，不需要账号和网络。预览输出与真实发送应当分别审计。
+The trusted host can call `Render(Feishu|Telegram|Text, preview, actions)`. Output has no destination. Buttons require an opaque host-created action reference: Feishu uses `agent_card_ref`; Telegram uses `wb1:` followed by the same reference, within 64 bytes total. Plain-text fallback contains no reference, command, or confirmation action. This module neither changes existing Feishu ticket cards nor runs a Telegram bot.
 
-实现对照：[飞书开发交互卡片](https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukzM/feishu-cards/quick-start) · [Telegram Bot API](https://core.telegram.org/bots/api#inlinekeyboardbutton) · [go-telegram/bot 官方仓库示例](https://github.com/go-telegram/bot/blob/main/examples/inline_keyboard/main.go)。示例用于核对数据形状，未复制第三方代码或引入 Telegram SDK 依赖。
+For future integration, bind short server-side references to actor, conversation, project, draft revision, and action. Reuse the existing confirmation mechanism. Audit local previews separately from real delivery. `go test ./internal/agenttools` covers rendering, fallback, limits, and the allowlist without network or credentials.
+
+References: [Feishu interactive cards](https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukzM/feishu-cards/quick-start), [Telegram Bot API](https://core.telegram.org/bots/api#inlinekeyboardbutton), and [go-telegram/bot example](https://github.com/go-telegram/bot/blob/main/examples/inline_keyboard/main.go). The references informed data shapes; this module includes no Telegram SDK or copied sample code.

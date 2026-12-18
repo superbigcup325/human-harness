@@ -1,5 +1,7 @@
 # Workbench v1 integration checklist
 
+[简体中文](workbench-v1.zh-CN.md)
+
 Use this quick reference offline. For full schemas and maintained examples, see the [protocol](https://github.com/superbigcup325/human-harness/blob/main/docs/workbench-v1.md), [OpenAPI](https://github.com/superbigcup325/human-harness/blob/main/docs/workbench-v1.openapi.json), and [two-provider configuration](https://github.com/superbigcup325/human-harness/blob/main/docs/workbench-v1.multi.example.json).
 
 ## Request and response

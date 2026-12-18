@@ -1,16 +1,18 @@
-# 团队工作台的 TypeScript 前端
+# TypeScript workbench frontend
 
-React + Vite，界面组件由语义化 HTML 和 CSS 构成，图标用 Lucide。没有运行时 CDN；页面和静态资源由工作台同源提供。
+English · [简体中文](README.zh-CN.md)
 
-## 三种工作方式
+The UI uses React, Vite, semantic HTML, CSS, and Lucide icons. There is no runtime CDN; the workbench serves the UI and static assets from its own origin.
 
-- **台账**：密集列表，支持按优先级、日期和最近编号排序，适合查找和批量浏览。
-- **流转**：三个状态泳道，卡片显示摘要、指派和截止日期，适合项目同步。改状态走详情里的有权限表单，不用拖拽绕过权限。
-- **值班台**：左侧队列与右侧阅读面板，打开下一单时保留队列；详情内按顺序展示验收条件和审计记录，适合逐单处理。
+## Three views
 
-版式选择写入 URL。窄屏上泳道堆叠、列表变成可读的逐条记录、值班队列移到详情上面。三种版式共用搜索、状态过滤、草稿核对和审计数据。
+- **Records:** A compact sortable list for looking up tickets and scanning by priority, date, or recent ticket number.
+- **Board:** Three status columns with summary, assignee, and deadline. Use the permission-checked details form to change status, not drag-and-drop.
+- **Desk:** Keep the queue on the left while opening successive tickets on the right. Read acceptance criteria and audit history in the detail pane.
 
-## 运行
+The URL records the selected view. On narrow screens the board stacks, records become readable blocks, and the desk queue moves above the details. All three views share search, status filters, draft review, and audit data.
+
+## Run locally
 
 ```sh
 npm ci
@@ -18,15 +20,13 @@ npm run build
 npm run dev
 ```
 
-静态产物是 `dist/`，发布路径 `/app/`。本地开发时 Vite 将登录、退出和 `/api` 转发至 `127.0.0.1:8080`。默认入口需要飞书登录，权限和草稿确认由 Go 服务检查，不以浏览器状态为准。
+The build writes `dist/`, served at `/app/`. Vite proxies sign-in, sign-out, and `/api` to `127.0.0.1:8080` in development. The regular entry requires Feishu sign-in; the Go server checks permissions and draft confirmation.
 
-`/app/?demo=1` 是标明为示例的本地工作区；可追加 `&view=records`、`&view=board` 或 `&view=desk`。示例的搜索、改状态、建草稿和确认均不访问 API；刷新会恢复示例数据。
+`/app/?demo=1` opens a clearly labeled local demo. Append `&view=records`, `&view=board`, or `&view=desk`. Search, status changes, and draft confirmation in the demo make no API requests; reload to reset its data.
 
-## 可重复验证
+## Check the demo
 
-`npm run build` 包含 TypeScript 校验。手动验证可以在示例中：
-
-1. 切换三个视图及两个示例项目。
-2. 搜索工单、排序，修改一个工单的状态并检查工单轨迹。
-3. 新建缺少信息的草稿，确认按钮不出现；补齐优先级、日期（或明确不限）、验收标准，再确认。
-4. 在浏览器网络面板确认示例操作没有请求 `/api`；缩到 390 px 检查没有横向溢出。
+1. Switch between the three views and both demo projects.
+2. Search and sort tickets, change one status, and inspect the audit trail.
+3. Create a draft with missing fields; confirmation should not appear. Supply a priority, a date or explicit no-deadline value, and acceptance criteria, then confirm.
+4. Verify that the demo never calls `/api`; at 390 px, check for horizontal overflow. The build also runs TypeScript checks.

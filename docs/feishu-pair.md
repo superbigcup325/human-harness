@@ -1,28 +1,27 @@
-# 飞书测试机器人扫码接入
+# Pair a Feishu test bot
 
-## 交互式接入
+English · [简体中文](feishu-pair.zh-CN.md)
 
-安装 Bash、Go 和 `qrencode`，然后在仓库根目录运行：
+Install Bash, Go (see `go.mod`), and `qrencode`. From the repository root:
 
 ```sh
 bash scripts/feishu-pair.sh
 ```
 
-选「扫码创建」后，向导会显示会话目录和二维码。在支持的终端里可以直接扫码，也可打开会话里的 `feishu-pair.png`。飞书允许该应用使用后，按提示在同一个终端完成私聊绑定。务必在自己的飞书里核对授权，不要转发二维码或绑定码。
+Choose **Create** for a new test app or **Resume** for an unfinished session. The wizard prints the session directory and shows a QR code in compatible terminals. If the terminal cannot display it, open `feishu-pair.png` after `QR_READY`. Check `expires-at` and scan with your own Feishu account. Verify the app and authorization in Feishu before confirming. Do not share the code or QR image. The app secret stays in the local, owner-only `app-profile.json`.
 
-已经扫码但还没绑定时，选「继续绑定」，填入先前显示的会话路径。如果绑定码超过 10 分钟，不会自动重建应用；可以走 README 的手动配置流程接入已创建的应用。向导不替你发布应用、加群或启动服务。启动配置好的服务后，先私聊发 `/help`；需要群聊再授权群 @ 事件、加群，并配置群与项目的对应关系。
+After the app is available to your account and long-connection message events are enabled, continue in the same terminal. Send `/bind <code>` in a DM to the new bot using the account that scanned the QR code. The code is single-use and expires 10 minutes after issuance. Resume takes the previously printed absolute session path; it will not recreate an app if the code has expired. If it expires, the README's manual configuration path still works for the app you created.
 
-## 按步骤运行底层命令
+**Pairing is not deployment.** The wizard does not publish the app, grant permissions on your behalf, join groups, or start the service. Configure a test project, start the service, and send `/help` in a DM to verify the deployment. For a project group, separately enable the group mention event, add the bot to the group, and bind the group to the project. Use a dedicated test app and fixture data, not a production group.
 
-需要 `qrencode` 和 Go。以下注册命令只创建新测试应用，不修改已有应用：
+## Run the individual steps
 
 ```sh
 go build -o ./feishu-pair ./cmd/feishu-pair
-./feishu-pair -dir "$HOME/.local/share/hh-feishu-test/new-session"
+mkdir -p "$HOME/.local/share/hh-feishu-test"
+session="$HOME/.local/share/hh-feishu-test/new-session"
+./feishu-pair -terminal-qr -dir "$session"
+./feishu-pair -bind -dir "$session"
 ```
 
-父目录需要已存在，最后一段必须是新目录。扫码进程等待本次授权；必须使用自己的手机飞书核对并确认。扫描 `feishu-pair.png` 前核对过期时间 `expires-at`；二维码只给预期扫码人。App Secret 只保存在该机的 0600 文件 `app-profile.json`，不打印、不传回聊天。
-
-应用在飞书允许使用后，另开终端用相同目录执行 `./feishu-pair -bind -dir <会话目录>`。本机查看 `bind-code` 并在刚创建应用的私聊发送 `/bind <码>`；仅官方 SDK 收到的该应用及扫码者本人的私聊可消耗该码，限时十分钟，绑定后不可复用。同目录产生 `dm-binding.json`，只记录租户、扫码者和本次私聊，绑定不会加群或建工单。
-
-如果飞书页面未发布应用，或未启用长连接的事件/卡片回调，需要应用管理权限的一方在飞书开放平台确认。测试仅用独立应用和虚拟数据；不把正式群接入测试应用。
+The parent directory must already exist; the session directory must be new for registration. Omit `-terminal-qr` to generate only the PNG. Read the one-time `bind-code` locally. Only a DM from the original scanning account, received by the same app, can consume it. Successful binding writes `dm-binding.json` with the tenant, account, and DM identifiers. It does not create a ticket.

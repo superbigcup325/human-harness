@@ -5,6 +5,8 @@ description: Assess or implement a read-only adapter from an existing workbench,
 
 # Adapt an existing workbench
 
+[简体中文](SKILL.zh-CN.md)
+
 Work in the user's target workbench. Keep its UI, storage, and business rules. Human Harness is the caller; the target workbench or its adapter is the provider. Read [the v1 integration checklist](references/workbench-v1.md) before recommending or changing an interface.
 
 ## Inspect before choosing an approach

@@ -1,6 +1,6 @@
 # Intent routing workflow
 
-[Back to the README](../README.md) · [Command reference](commands.md)
+English · [简体中文](intent-workflow.zh-CN.md) · [Back to the README](../README.md) · [Command reference](commands.md)
 
 Natural language is an alternative to slash commands, not a replacement for them.
 
