@@ -4,6 +4,15 @@ English · [简体中文](README.zh-CN.md)
 
 Draft tickets in Feishu or create them manually in the web workbench. Both paths use the same project permissions, duplicate checks, confirmation flow, and audit log. The source is available for noncommercial use under the [PolyForm Noncommercial 1.0.0 license](LICENSE).
 
+## Example workflows
+
+- **Capture a bug while it is being discussed.** In the project group, send `@Bot /ticket The export button does nothing on Android`. Add reproduction steps and acceptance criteria to the draft. If there is a matching open ticket, confirm an append instead of creating a duplicate.
+- **Turn a planning thread into follow-up work.** With on-demand history enabled, send `@Bot /summary` in the thread. Review what was decided and what is still open, select one action, then complete and confirm its draft.
+- **Check what you own before stand-up.** DM the bot with `/work` to see assigned work, or `/projects` to see accessible projects. Both use the configured external workbench, without posting personal results to a group.
+- **Log work without a bot or model.** Open the web workbench, select a project, and create a ticket manually. The same permission and audit rules apply.
+
+See the [Feishu bot command reference](docs/commands.md) for exact syntax and which commands need configuration.
+
 ## Using the workbench
 
 - The bot handles explicit mentions and supported ticket triggers in bound project groups, as well as direct messages. In the default intake mode, set `listen_all: true` and grant the corresponding Feishu permission to process ordinary messages without a mention. A reaction can trigger intake only on your own original message. The web workbench does not require the bot to be in the group.

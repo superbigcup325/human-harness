@@ -1,5 +1,7 @@
 # 从飞书讨论到工单
 
+日常命令见[飞书 Bot 指令速查](commands.zh-CN.md)。
+
 在已经绑定项目的群里真正提及 Bot，直接发 `@Bot /summary` 或 `@Bot 总结刚才的讨论`。项目启用了 `summary_history: true` 才会读取：
 
 - 话题内：只查当前话题，回复也留在话题里。
