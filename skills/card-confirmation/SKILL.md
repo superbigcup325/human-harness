@@ -5,8 +5,6 @@ description: Prepare a clear, portable ticket preview while keeping rendering, a
 
 # Card previews and human confirmation
 
-[简体中文](SKILL.zh-CN.md)
-
 1. Models may use the pure local `preview_card` tool to validate a title and body. It does not accept identity, project, conversation, platform, buttons, or tokens. It cannot send or modify anything.
 2. Only the trusted application may turn a preview into an authorized Feishu or Telegram message. Resolve destinations from verified events or configuration and check the tenant, project, conversation, and allowlist. Never take a destination from chat or model output. Do not silently enable live delivery for a new platform.
 3. Generate a random, short, opaque action reference on the host. Bind it server-side to the requester, tenant, project, source conversation, draft revision, action, candidate ticket, and expiry. Other readers may see the button but cannot use it on the requester's behalf.

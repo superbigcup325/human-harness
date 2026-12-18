@@ -3,7 +3,7 @@
 ## Language
 
 - Use English for commit messages, issue and pull request titles and bodies, source identifiers, maintainer-facing comments, and canonical repository documentation.
-- Maintain a Simplified Chinese counterpart for user and developer documentation (except this repository instruction file) using the same filename stem and a `.zh-CN.md` suffix. Link both directions. When changing behavior, commands, defaults, or deployment guidance, update both versions in the same change. Examples may intentionally show localized input.
+- Maintain a Simplified Chinese counterpart for user and developer documentation (except AGENTS.md and SKILL.md instruction files) using the same filename stem and a `.zh-CN.md` suffix. Link both directions. When changing behavior, commands, defaults, or deployment guidance, update both versions in the same change. Examples may intentionally show localized input.
 - Repository language does not change the bot's reply language or existing UI localization. Do not translate runtime strings or test fixtures just to satisfy a documentation rule. Treat changes to model prompts, parser keywords, and user-visible text as behavior changes, not translation-only work.
 
 ## Behavior and boundaries
