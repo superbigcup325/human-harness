@@ -55,3 +55,17 @@ Example top-level setting for two enabled projects with bound chats:
 In the Android group, a lead can mention the bot with `/memory publish mobile Use version tags` and confirm the audience. Write a standalone, shareable note. Both projects' members can search it in private with e.g. `/memory ios find tags`. Only the Android group can display it. The owner must have group access. Shared notes expose the collection and publication time to readers, without the original message ID. Only the owner group can edit or delete. Edits retain the original audience. Reload by restarting. Removing a binding blocks access. Adding a new destination does not grant historical access, but restoring an original binding restores access. Never reuse IDs for unrelated projects or collections.
 
 Both optional prompts default to off and support project overrides. With an explicit mention, `suggest` adds a manual save hint to discussion summaries containing decisions. With `cite`, a completed group draft preview can cite one current record matching its title if group lookup is enabled. The reference stays out of ticket fields and model input.
+
+### Checklists, dated values and expiration
+
+Use these arguments after `/memory` in the bound group. Adds and edits use the same lead confirmation as decisions.
+
+| Example | Result |
+| --- | --- |
+| `add item release todo Check exports` | Add one local checklist item. Use `edit 1 release done Check exports` to mark item 1 complete. |
+| `items release todo` | Count matching items against the whole list. Use the suggested next page, e.g. `items release todo 11`. Filters are `all`, `todo`, and `done`. |
+| `add data export-latency ms 2026-12-25 1.50` | Store a decimal snapshot with a metric, unit, observation date and source. |
+| `data export-latency ms 2026-12-25` | Match all three fields exactly. Multiple observations are flagged for review. The newest ten entries are shown. |
+| `add decision until 2027-03-31 Use the pilot workflow` | Include through that UTC date. Expired decisions and knowledge are omitted from searches and lists but marked when opened by ID. Repeat the date when editing to retain it. |
+
+Use single tokens for list names, metric names, and units. Pages reflect current permissions and data, so restart a listing after concurrent edits. Local items and observations do not replace live workbench queries. Search matches all space-separated terms in any order, with decisions first and up to ten results. In a new group message, mention the bot and ask `之前工作台怎么定的？` to search for `工作台`. Synonyms are not inferred.

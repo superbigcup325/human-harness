@@ -28,3 +28,7 @@ Natural requests to the bot in a group require a real mention. Existing explicit
 | Clarify an ambiguous request | Ask whether they want projects, assignments, or a draft | Offer a one-time summary/draft choice card |
 
 There is one classifier and no per-channel model profile. The host's intent tool catalog binds each recognized intent to a permitted handler based on verified chat type. To add a capability, register its handler only in the allowed conversation types and test both allowed and denied paths. The private draft handler uses only the text provided in that DM and does not call the group-history adapter.
+
+### Optional memory routing
+
+[Project memory](commands.md#project-memory-feishu-opt-in) uses local commands and a narrow question pattern before intent classification. It sends no memory to the classifier. Summary hints require explicit confirmation to save anything. Draft references are display-only. Neither can change the provider, destination, or ticket confirmation rules.

@@ -39,7 +39,7 @@ func TestMemoryCommand(t *testing.T) {
 	}
 	_, m.Text, _ = strings.Cut(im.messages[0], "发送 ")
 	send()
-	m.Text = "查记忆 工作台"
+	m.Text = "之前工作台怎么定的？"
 	send()
 	if !strings.Contains(im.messages[len(im.messages)-1], "仅查绑定") {
 		t.Fatal(im.messages)

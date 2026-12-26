@@ -8,6 +8,8 @@ A Feishu bot that turns project discussions into tickets people can review and t
 
 Both bots read formatted messages as plain text and discard incoming styles. Feishu also reads post titles, paragraphs and link labels, skipping attachments and hidden link targets. Help highlights commands on both platforms. Feishu workbench results, Telegram ticket lists and Telegram draft previews use bold headings.
 
+[Project memory](docs/commands.md#project-memory-feishu-opt-in) is opt-in on Feishu. Leads can confirm group decisions, publish shared notes, and maintain checklists and dated observations.
+
 ## See it in action
 
 **In a project group**, select the bot using Feishu's mention picker:

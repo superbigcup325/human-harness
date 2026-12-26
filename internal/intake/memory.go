@@ -13,7 +13,19 @@ func (b *Bot) memoryCommand(ctx context.Context, m feishu.Message) (bool, error)
 	if b.Memory == nil {
 		return false, nil
 	}
-	prefix, args, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
+	text := strings.TrimSpace(m.Text)
+	prefix, args, _ := strings.Cut(text, " ")
+	// Only match an explicit question in a bound group. Replies may be draft edits.
+	if m.ChatType == "group" && m.ReplyToID == "" && m.RootID == "" && strings.HasPrefix(text, "之前") {
+		question := strings.TrimRight(strings.TrimPrefix(text, "之前"), "？?")
+		if topic, ok := strings.CutSuffix(question, "怎么定的"); ok && strings.TrimSpace(topic) != "" {
+			p, bound := b.Core.ProjectForChat(m.ChatID)
+			if !bound || !b.Memory.Enabled(p.ID, "group.lookup") || !contains(m.MentionOpenIDs, b.OpenID) {
+				return false, nil
+			}
+			prefix, args = "查记忆", topic
+		}
+	}
 	if prefix != "/memory" && prefix != "查记忆" {
 		return false, nil
 	}

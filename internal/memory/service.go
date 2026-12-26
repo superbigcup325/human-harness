@@ -61,7 +61,7 @@ func New(db *core.Service, c Config, projects map[string]Policy) (*Service, erro
 	if !c.Enabled {
 		return nil, nil
 	}
-	if _, err := db.DB.Exec(schema); err != nil {
+	if _, err := db.DB.Exec(schema + structuredSchema); err != nil {
 		return nil, err
 	}
 	return &Service{db: db, cfg: c, projects: projects}, nil
@@ -105,7 +105,7 @@ func (s *Service) Execute(ctx context.Context, r Request, command string) (strin
 	}
 	verb, arg := split(command)
 	switch verb {
-	case "find", "list", "show":
+	case "data", "items", "find", "list", "show":
 		scene := "group.lookup"
 		if r.Direct {
 			scene = "direct.lookup"
@@ -129,6 +129,9 @@ func (s *Service) Execute(ctx context.Context, r Request, command string) (strin
 			return s.publish(r, arg), nil
 		}
 		if verb != "add" {
+			if !s.Enabled(r.Project, "group.lookup") {
+				return unavailable, nil
+			}
 			return s.revise(ctx, r, verb, arg)
 		}
 		kind, body := split(arg)
@@ -152,10 +155,30 @@ func scope(r Request) string {
 	return string(data)
 }
 
-const usage = "用法：/memory find 关键词、list 类型、show 编号、add decision|knowledge|open 正文、edit 编号 新正文、delete 编号"
+// AI-GENERATED initial message budgets. Keep previews and pages bounded.
+const bodyLimit = 500
+const pageSize = 10
+
+const usage = "用法：/memory find 关键词、list 类型、show 编号、add decision|knowledge|open|item|data 正文、edit 编号 新正文、delete 编号"
 
 func valid(kind, body string) bool {
-	return (kind == "decision" || kind == "knowledge" || kind == "open") && len([]rune(body)) > 0 && len([]rune(body)) <= 500
+	if body == "" || len([]rune(body)) > bodyLimit {
+		return false
+	}
+	switch kind {
+	case "decision", "knowledge":
+		_, ok := expiry(body)
+		return ok
+	case "open":
+		return true
+	case "data":
+		_, ok := parseSnapshot(body)
+		return ok
+	case "item":
+		_, ok := parseItem(body)
+		return ok
+	}
+	return false
 }
 
 const schema = `
@@ -171,26 +194,41 @@ CREATE TABLE IF NOT EXISTS memory_publications(
 CREATE INDEX IF NOT EXISTS memory_tenant ON memory_entries(tenant,kind);
 `
 const current = ` FROM memory_entries e JOIN memory_versions v ON e.id=v.entry AND e.revision=v.revision
+ LEFT JOIN memory_expiry expiry ON expiry.entry=e.id AND expiry.revision=e.revision
  LEFT JOIN memory_publications pub ON pub.entry=e.id
  WHERE e.tenant=? AND (pub.entry IS NULL OR EXISTS(SELECT 1 FROM json_each(?) WHERE key=pub.collection AND value=e.owner))
  AND EXISTS(SELECT 1 FROM json_each(e.audience) WHERE value=?)`
 
 func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string, error) {
-	q := "SELECT e.id,e.revision,e.kind,v.body,CASE WHEN pub.entry IS NOT NULL THEN '共享 '||pub.collection||' '||v.recorded WHEN e.origin=? AND e.owner=? THEN v.source ELSE v.recorded END" + current
+	if verb == "data" {
+		return s.data(ctx, r, arg)
+	}
+	if verb == "items" {
+		return s.items(ctx, r, arg)
+	}
+	q := `SELECT e.id,e.revision,
+ CASE WHEN expiry.last_day<date('now') THEN '已过期 '||e.kind ELSE e.kind END,
+ v.body,CASE WHEN pub.entry IS NOT NULL THEN '共享 '||pub.collection||' '||v.recorded
+ WHEN e.origin=? AND e.owner=? THEN v.source ELSE v.recorded END` + current
 	args := []any{r.Chat, r.Project, r.Tenant, s.allowed(r), scope(r)}
 	if arg == "" {
 		return usage, nil
 	}
+	if verb != "show" {
+		q += " AND (expiry.last_day IS NULL OR expiry.last_day>=date('now'))"
+	}
 	switch verb {
 	case "find", "reference":
-		q += " AND e.kind IN ('decision','knowledge') AND instr(lower(v.body),lower(?))>0"
+		terms, _ := json.Marshal(strings.Fields(arg))
+		arg = string(terms)
+		q += " AND e.kind IN ('decision','knowledge') AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(v.body),lower(value))=0)"
 	case "show":
 		q += " AND e.id=?"
 	case "list":
 		q += " AND e.kind=?"
 	}
 	args = append(args, arg)
-	rows, err := s.db.DB.QueryContext(ctx, q+" ORDER BY e.kind,e.id DESC LIMIT 11", args...)
+	rows, err := s.db.DB.QueryContext(ctx, q+" ORDER BY e.kind,e.id DESC LIMIT ?", append(args, pageSize+1)...)
 	if err != nil {
 		return "", err
 	}
@@ -202,7 +240,7 @@ func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string
 		if err = rows.Scan(&id, &rev, &kind, &body, &ref); err != nil {
 			return "", err
 		}
-		if len(lines) == 10 {
+		if len(lines) == pageSize {
 			lines = append(lines, "还有更多结果，请缩小查询范围。")
 			break
 		}

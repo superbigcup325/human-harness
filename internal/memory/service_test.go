@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"team-workbench-bot/internal/core"
 )
@@ -84,5 +85,52 @@ func TestRevision(t *testing.T) {
 	var n int
 	if err := s.db.DB.QueryRow("SELECT count(*) FROM memory_versions").Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestPolicyAndRevocation(t *testing.T) {
+	s, db, r := fixture(t)
+	confirm(t, s, r, "add decision default")
+	p := db.Projects["a"]
+	p.Members = nil
+	db.Projects["a"] = p
+	reader := r
+	reader.Actor = "reader"
+	if got := ask(t, s, reader, "show 1"); got != unavailable {
+		t.Fatal(got)
+	}
+	s.projects["a"] = Policy{Enabled: true, Overrides: map[string]string{"group.lookup": "off"}}
+	if got := ask(t, s, r, "edit 1 replacement"); strings.Contains(got, "default") {
+		t.Fatal(got)
+	}
+}
+
+func TestPreviewBoundary(t *testing.T) {
+	s, db, r := fixture(t)
+	if out := ask(t, s, r, "add decision "+strings.Repeat("字", 501)); out != usage {
+		t.Fatal(out)
+	}
+	_, token, _ := strings.Cut(ask(t, s, r, "add decision "+strings.Repeat("字", 500)), "/memory confirm ")
+	if token == "" {
+		t.Fatal("missing preview")
+	}
+	p := db.Projects["a"]
+	p.Leads = nil
+	db.Projects["a"] = p
+	if out := ask(t, s, r, "confirm "+token); out != unavailable {
+		t.Fatal(out)
+	}
+	p.Leads = []string{"lead"}
+	db.Projects["a"] = p
+	s.pending.Lock()
+	x := s.pending.items[token]
+	x.Expires = time.Time{}
+	s.pending.items[token] = x
+	s.pending.Unlock()
+	if got := ask(t, s, r, "confirm "+token); !strings.Contains(got, "失效") {
+		t.Fatal(got)
+	}
+	if got := ask(t, s, r, "list decision"); got != unavailable {
+		t.Fatal(got)
 	}
 }

@@ -32,13 +32,11 @@ func (s *Service) preview(r Request, c change) string {
 	if p.items == nil {
 		p.items = make(map[string]preview)
 	}
-	for key, item := range p.items {
-		if time.Now().After(item.Expires) {
-			delete(p.items, key)
-		}
-	}
+
 	token := rand.Text()
-	p.items[token] = preview{r, c, time.Now().Add(5 * time.Minute)}
+	const lifetime = 5 * time.Minute
+	p.items[token] = preview{r, c, time.Now().Add(lifetime)}
+	time.AfterFunc(lifetime, func() { p.Lock(); defer p.Unlock(); delete(p.items, token) })
 	if c.ID != 0 {
 		action := "修订为 " + c.Body
 		if c.Delete {
@@ -98,6 +96,9 @@ func (s *Service) commit(ctx context.Context, r Request, token string) (string, 
 	}
 	if !x.Delete {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO memory_versions(entry,revision,body,source,actor) VALUES(?,?,?,?,?)", id, x.Revision+1, x.Body, x.Message, r.Actor); err != nil {
+			return "", err
+		}
+		if err = storeDetails(ctx, tx, id, x.change); err != nil {
 			return "", err
 		}
 	}
