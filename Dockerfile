@@ -12,6 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY skills/intent-routing/ ./skills/intent-routing/
 RUN CGO_ENABLED=0 go build -trimpath -o /out/workbench ./cmd/workbench
 
 FROM debian:bookworm-slim
