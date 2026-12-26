@@ -8,6 +8,7 @@ import (
 
 	"team-workbench-bot/internal/core"
 	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/richtext"
 	"team-workbench-bot/internal/workbenchapi"
 )
 
@@ -33,7 +34,12 @@ func (b *Bot) queryWorkbenchIntent(ctx context.Context, m feishu.Message, forced
 	if forced {
 		return true, nil
 	} // Reactions are not direct query commands.
-	send := func(s string) (bool, error) { return true, b.IM.SendText(ctx, m.ChatID, s) }
+	send := func(s string) (bool, error) {
+		if strings.Contains(s, "\n") {
+			return true, b.sendRich(ctx, m.ChatID, richtext.Headed(s))
+		}
+		return true, b.IM.SendText(ctx, m.ChatID, s)
+	}
 	switch m.ChatType {
 	case "group":
 		if p, ok := b.Core.ProjectForChat(m.ChatID); ok {

@@ -6,6 +6,8 @@ A Feishu bot that turns project discussions into tickets people can review and t
 
 [Telegram private chats](docs/telegram.md) also support local ticket commands and confirmation buttons. Run Telegram alone or alongside Feishu.
 
+Both bots read formatted messages as plain text and discard incoming styles. Feishu also reads post titles, paragraphs and link labels, skipping attachments and hidden link targets. Help highlights commands on both platforms. Feishu workbench results, Telegram ticket lists and Telegram draft previews use bold headings.
+
 ## See it in action
 
 **In a project group**, select the bot using Feishu's mention picker:
