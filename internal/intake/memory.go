@@ -43,3 +43,15 @@ func (b *Bot) memoryCommand(ctx context.Context, m feishu.Message) (bool, error)
 	}
 	return true, b.IM.SendText(ctx, m.ChatID, out)
 }
+
+// References stay on the preview card, outside persisted ticket fields and model input.
+func (b *Bot) memoryReference(ctx context.Context, m feishu.Message, project, title string) string {
+	if m.ChatType != "group" || !contains(m.MentionOpenIDs, b.OpenID) || !b.Memory.Enabled(project, "group.ticket_draft") {
+		return ""
+	}
+	ref := b.Memory.Reference(ctx, memory.Request{Tenant: m.TenantKey, Actor: m.SenderOpenID, Project: project, Chat: m.ChatID}, title)
+	if ref == "" {
+		return ""
+	}
+	return "\n参考记忆（不写入工单）\n" + ref
+}

@@ -19,6 +19,10 @@ type discussionThreadReplier interface {
 }
 
 func (b *Bot) shareDiscussion(ctx context.Context, m feishu.Message, d core.Discussion) error {
+	card := discussionCard(d)
+	if b.Memory.Enabled(d.Project, "group.discussion") && b.Memory.Enabled(d.Project, "group.record") && len(d.Notes.Decisions) > 0 && contains(m.MentionOpenIDs, b.OpenID) {
+		card.Text += "\n如需保存决定，项目负责人请在本群 @Bot /memory add decision 正文，核对后确认。"
+	}
 	if h := d.Notes.History; h != nil && h.Thread != "" {
 		if h.Thread != m.ThreadID {
 			return b.IM.SendText(ctx, m.ChatID, "这份总结只在原话题内展示。")
@@ -27,9 +31,9 @@ func (b *Bot) shareDiscussion(ctx context.Context, m feishu.Message, d core.Disc
 		if !ok {
 			return errors.New("feishu: topic replies are unavailable")
 		}
-		return replier.ReplyDiscussionCard(ctx, m.MessageID, discussionCard(d))
+		return replier.ReplyDiscussionCard(ctx, m.MessageID, card)
 	}
-	return b.IM.SendCard(ctx, m.ChatID, discussionCard(d))
+	return b.IM.SendCard(ctx, m.ChatID, card)
 }
 
 // Keep only bounded, usable evidence, most recent first for budget selection.

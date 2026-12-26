@@ -246,6 +246,7 @@ func (b *Bot) sendPrompt(ctx context.Context, m feishu.Message, draft core.Draft
 	}
 	f := draft.Fields
 	text := fmt.Sprintf("%s\n优先级：%s；截止：%s\n描述：%s\n验收：%s", clip(f.Title, 160), f.Priority, f.Due, clip(f.Description, 900), clip(f.Acceptance, 500))
+	text += b.memoryReference(ctx, m, draft.ProjectID, f.Title)
 	if len(matches) > 0 {
 		text += "\n疑似重复："
 	}

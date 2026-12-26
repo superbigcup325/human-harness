@@ -41,3 +41,17 @@
 - 负责人用 `/memory edit 1 新正文` 或 `/memory delete 1` 预览后另行确认。版本保存在 SQLite 中，删除时移除该条全部版本，无法撤回聊天消息或备份。
 
 群记录仅在原项目原群可见。私聊只读，在 `/memory` 后加项目 ID。全局 `memory.defaults` 和项目 `memory.overrides` 支持 `group.lookup`、`direct.lookup`（read）及 `group.record`（preview）。设为 `off` 关闭该动作，项目设置优先。查询不调用外部模型。
+
+### 共享集合与可选提示
+
+两个已启用记忆且绑定群的项目可采用以下顶层配置。
+
+```json
+{"memory":{"enabled":true,"defaults":{"group.discussion":"suggest","group.ticket_draft":"cite"},"collections":[
+  {"id":"mobile","owner_project":"android","bindings":[{"project":"android","group":true},{"project":"ios","group":false}]}
+]}}
+```
+
+Android 群负责人可 @Bot 发送 `/memory publish mobile 使用版本标签`，核对受众后确认。请独立撰写适合共享的内容。两个项目的成员均可在私聊搜索，例如 `/memory ios find 标签`。只有 Android 群可以展示。维护项目必须允许群展示。共享读者看到集合和发布时间，看不到来源消息编号。仅维护群可修订或删除，修订沿用原受众。配置重启生效。取消绑定后不可读，新增目的地不获得历史权限，恢复原绑定会恢复访问。不要将项目或集合 ID 用于无关的新对象。
+
+两种提示默认关闭，支持项目覆盖。真正 @Bot 时，`suggest` 在有决定的讨论总结后提示手动记录。`cite` 在群查询开启时为字段完整的工单预览引用一条匹配标题的现行记录。引用不进入工单字段或模型输入。

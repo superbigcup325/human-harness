@@ -12,8 +12,9 @@ import (
 )
 
 type Config struct {
-	Enabled  bool              `json:"enabled"`
-	Defaults map[string]string `json:"defaults"`
+	Collections []Collection      `json:"collections"`
+	Enabled     bool              `json:"enabled"`
+	Defaults    map[string]string `json:"defaults"`
 }
 type Policy struct {
 	Enabled   bool              `json:"enabled"`
@@ -32,7 +33,7 @@ type Service struct {
 	pending  previews
 }
 
-var actions = map[string]string{"group.lookup": "read", "direct.lookup": "read", "group.record": "preview"}
+var actions = map[string]string{"group.lookup": "read", "direct.lookup": "read", "group.record": "preview", "group.discussion": "suggest", "group.ticket_draft": "cite"}
 
 func check(settings map[string]string) error {
 	for scene, value := range settings {
@@ -53,6 +54,9 @@ func New(db *core.Service, c Config, projects map[string]Policy) (*Service, erro
 		if err := check(p.Overrides); err != nil {
 			return nil, err
 		}
+	}
+	if err := validateCollections(db, c.Collections); err != nil {
+		return nil, err
 	}
 	if !c.Enabled {
 		return nil, nil
@@ -114,12 +118,15 @@ func (s *Service) Execute(ctx context.Context, r Request, command string) (strin
 			return unavailable, nil
 		}
 		return out, err
-	case "add", "confirm", "edit", "delete":
+	case "publish", "add", "confirm", "edit", "delete":
 		if role != "lead" || r.Direct || !s.Enabled(r.Project, "group.record") || r.Message == "" {
 			return "请由项目负责人在绑定群内确认记录。", nil
 		}
 		if verb == "confirm" {
 			return s.commit(ctx, r, arg)
+		}
+		if verb == "publish" {
+			return s.publish(r, arg), nil
 		}
 		if verb != "add" {
 			return s.revise(ctx, r, verb, arg)
@@ -159,19 +166,23 @@ CREATE TABLE IF NOT EXISTS memory_versions(
  entry INTEGER REFERENCES memory_entries(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL, body TEXT NOT NULL, source TEXT NOT NULL, actor TEXT NOT NULL,
  recorded TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(entry,revision));
+CREATE TABLE IF NOT EXISTS memory_publications(
+ entry INTEGER PRIMARY KEY REFERENCES memory_entries(id) ON DELETE CASCADE, collection TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS memory_tenant ON memory_entries(tenant,kind);
 `
 const current = ` FROM memory_entries e JOIN memory_versions v ON e.id=v.entry AND e.revision=v.revision
- WHERE e.tenant=? AND EXISTS(SELECT 1 FROM json_each(e.audience) WHERE value=?)`
+ LEFT JOIN memory_publications pub ON pub.entry=e.id
+ WHERE e.tenant=? AND (pub.entry IS NULL OR EXISTS(SELECT 1 FROM json_each(?) WHERE key=pub.collection AND value=e.owner))
+ AND EXISTS(SELECT 1 FROM json_each(e.audience) WHERE value=?)`
 
 func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string, error) {
-	q := "SELECT e.id,e.revision,e.kind,v.body,CASE WHEN e.origin=? AND e.owner=? THEN v.source ELSE v.recorded END" + current
-	args := []any{r.Chat, r.Project, r.Tenant, scope(r)}
+	q := "SELECT e.id,e.revision,e.kind,v.body,CASE WHEN pub.entry IS NOT NULL THEN '共享 '||pub.collection||' '||v.recorded WHEN e.origin=? AND e.owner=? THEN v.source ELSE v.recorded END" + current
+	args := []any{r.Chat, r.Project, r.Tenant, s.allowed(r), scope(r)}
 	if arg == "" {
 		return usage, nil
 	}
 	switch verb {
-	case "find":
+	case "find", "reference":
 		q += " AND e.kind IN ('decision','knowledge') AND instr(lower(v.body),lower(?))>0"
 	case "show":
 		q += " AND e.id=?"
@@ -196,6 +207,9 @@ func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string
 			break
 		}
 		lines = append(lines, fmt.Sprintf("#%d v%d · %s · 来源 %s\n%s", id, rev, kind, ref, body))
+		if verb == "reference" {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return "", err
@@ -209,15 +223,33 @@ func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string
 func (s *Service) revise(ctx context.Context, r Request, verb, arg string) (string, error) {
 	id, body := split(arg)
 	c := change{Delete: verb == "delete", Body: body}
-	err := s.db.DB.QueryRowContext(ctx, "SELECT e.id,e.revision,e.kind,v.body"+current+" AND e.owner=? AND e.origin=? AND e.id=?", r.Tenant, scope(r), r.Project, r.Chat, id).Scan(&c.ID, &c.Revision, &c.Kind, &c.Before)
+	var audience string
+	err := s.db.DB.QueryRowContext(ctx, "SELECT e.id,e.revision,e.kind,v.body,coalesce(pub.collection,''),e.audience"+current+" AND e.owner=? AND e.origin=? AND e.id=?", r.Tenant, s.allowed(r), scope(r), r.Project, r.Chat, id).Scan(&c.ID, &c.Revision, &c.Kind, &c.Before, &c.Collection, &audience)
 	if err == sql.ErrNoRows {
 		return unavailable, nil
 	}
 	if err != nil {
 		return "", err
 	}
+	if err = json.Unmarshal([]byte(audience), &c.Audience); err != nil {
+		return "", err
+	}
 	if c.Delete && body != "" || !c.Delete && !valid(c.Kind, body) {
 		return usage, nil
 	}
 	return s.preview(r, c), nil
+}
+
+func (s *Service) Reference(ctx context.Context, r Request, title string) string {
+	if !s.Enabled(r.Project, "group.ticket_draft") || r.Direct || strings.TrimSpace(title) == "" {
+		return ""
+	}
+	if !s.Enabled(r.Project, "group.lookup") || s.role(ctx, r) == "" {
+		return ""
+	}
+	out, err := s.read(ctx, r, "reference", title)
+	if err != nil || out == unavailable || s.role(ctx, r) == "" {
+		return ""
+	}
+	return out
 }

@@ -10,10 +10,10 @@ import (
 )
 
 type change struct {
-	Kind, Body, Before string
-	ID, Revision       int64
-	Delete             bool
-	Audience           []string
+	Kind, Body, Before, Collection string
+	ID, Revision                   int64
+	Delete                         bool
+	Audience                       []string
 }
 type preview struct {
 	Request
@@ -44,9 +44,9 @@ func (s *Service) preview(r Request, c change) string {
 		if c.Delete {
 			action = "删除全部版本"
 		}
-		return fmt.Sprintf("待确认 #%d v%d · %s · %s\n原文 %s\n5 分钟内发送 /memory confirm %s", c.ID, c.Revision, c.Kind, action, c.Before, token)
+		return fmt.Sprintf("待确认 #%d v%d · %s · %s\n原文 %s\n5 分钟内发送 /memory confirm %s", c.ID, c.Revision, c.Kind+" · "+c.destination(), action, c.Before, token)
 	}
-	return fmt.Sprintf("待确认 · %s · 仅本群\n%s\n5 分钟内发送 /memory confirm %s", c.Kind, c.Body, token)
+	return fmt.Sprintf("待确认 · %s · %s\n%s\n5 分钟内发送 /memory confirm %s", c.Kind, c.destination(), c.Body, token)
 }
 func (s *Service) commit(ctx context.Context, r Request, token string) (string, error) {
 	p := &s.pending
@@ -73,7 +73,11 @@ func (s *Service) commit(ctx context.Context, r Request, token string) (string, 
 		if err != nil {
 			return "", err
 		}
-
+		if x.Collection != "" {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO memory_publications(entry,collection) VALUES(?,?)", id, x.Collection); err != nil {
+				return "", err
+			}
+		}
 	} else {
 		q := "UPDATE memory_entries SET revision=revision+1"
 		if x.Delete {

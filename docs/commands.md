@@ -41,3 +41,17 @@ Set `memory.enabled` to true at both the top level and on each participating pro
 - Leads can preview `/memory edit 1 Replacement text` or `/memory delete 1` and confirm separately. Versions remain in SQLite until deletion. Deletion removes all versions from memory, but cannot recall chat messages or backups.
 
 Group entries stay in the original project and chat. Direct messages are read-only and require a project ID after `/memory`. The global `memory.defaults` and project `memory.overrides` maps accept `group.lookup` and `direct.lookup` (read), and `group.record` (preview). Use `off` to disable an action. Project settings take precedence. Lookup never calls an external model.
+
+### Shared collections and optional prompts
+
+Example top-level setting for two enabled projects with bound chats:
+
+```json
+{"memory":{"enabled":true,"defaults":{"group.discussion":"suggest","group.ticket_draft":"cite"},"collections":[
+  {"id":"mobile","owner_project":"android","bindings":[{"project":"android","group":true},{"project":"ios","group":false}]}
+]}}
+```
+
+In the Android group, a lead can mention the bot with `/memory publish mobile Use version tags` and confirm the audience. Write a standalone, shareable note. Both projects' members can search it in private with e.g. `/memory ios find tags`. Only the Android group can display it. The owner must have group access. Shared notes expose the collection and publication time to readers, without the original message ID. Only the owner group can edit or delete. Edits retain the original audience. Reload by restarting. Removing a binding blocks access. Adding a new destination does not grant historical access, but restoring an original binding restores access. Never reuse IDs for unrelated projects or collections.
+
+Both optional prompts default to off and support project overrides. With an explicit mention, `suggest` adds a manual save hint to discussion summaries containing decisions. With `cite`, a completed group draft preview can cite one current record matching its title if group lookup is enabled. The reference stays out of ticket fields and model input.
