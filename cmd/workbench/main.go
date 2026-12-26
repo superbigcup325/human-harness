@@ -22,6 +22,7 @@ import (
 	"team-workbench-bot/internal/inbox"
 	"team-workbench-bot/internal/intake"
 	"team-workbench-bot/internal/model"
+	"team-workbench-bot/internal/telegram"
 	"team-workbench-bot/internal/web"
 )
 
@@ -33,6 +34,9 @@ type Config struct {
 	Web       struct {
 		Enabled bool `json:"enabled"`
 	} `json:"web"`
+	Telegram struct {
+		EnableBot bool `json:"enable_bot"`
+	} `json:"telegram"`
 	Feishu struct {
 		AppID         string     `json:"app_id"`
 		BotOpenID     string     `json:"bot_open_id"`
@@ -103,10 +107,14 @@ func load(path string) (Config, error) {
 		}
 	}
 
-	if c.Tenant == "" || c.Feishu.AppID == "" || c.Feishu.EnableBot && c.Feishu.BotOpenID == "" || len(c.Projects) == 0 {
+	telegramOnly := c.Telegram.EnableBot && !c.Web.Enabled && !c.Feishu.EnableBot
+	if len(c.Projects) == 0 || (!telegramOnly && (c.Tenant == "" || c.Feishu.AppID == "")) || (c.Feishu.EnableBot && c.Feishu.BotOpenID == "") {
 		return c, errors.New("缺少飞书租户、应用、Bot 身份或项目配置")
 	}
 	if b := c.Feishu.DirectLab; b != nil {
+		if c.Telegram.EnableBot {
+			return c, errors.New("飞书测试模式不能同时启用 Telegram")
+		}
 		if !c.Feishu.EnableBot || !strings.HasPrefix(b.Chat, "oc_") || !strings.HasPrefix(b.Owner, "ou_") || (c.Web.Enabled && !strings.HasPrefix(c.Listen, "127.0.0.1:")) {
 			return c, errors.New("飞书测试模式须绑定私聊和唯一用户；若启用网页，只允许回环监听")
 		}
@@ -136,28 +144,38 @@ func run(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	if !c.Web.Enabled && !c.Feishu.EnableBot {
-		return errors.New("未启用任何服务：请配置 feishu.enable_bot 或 web.enabled")
+	if !c.Web.Enabled && !c.Feishu.EnableBot && !c.Telegram.EnableBot {
+		return errors.New("未启用任何服务：请配置 feishu.enable_bot、telegram.enable_bot 或 web.enabled")
 	}
 	key := secret("WORKBENCH_SESSION_KEY")
-	appSecret := secret("FEISHU_APP_SECRET")
-	if len(key) < 32 || appSecret == "" {
-		return errors.New("须配置 WORKBENCH_SESSION_KEY（至少 32 字符）和 FEISHU_APP_SECRET")
-	}
 	publicURL := c.enabledWebURL()
-	var callback string
-	if publicURL != "" {
-		callback = publicURL + "/oauth/callback"
-	}
-	client, e := feishu.New(feishu.Config{AppID: c.Feishu.AppID, AppSecret: appSecret, TenantKey: c.Tenant, BotOpenID: c.Feishu.BotOpenID, RedirectURI: callback})
-	if e != nil {
-		return e
+	var client *feishu.Client
+	var membership core.MembershipCheck
+	if c.Web.Enabled || c.Feishu.EnableBot {
+		appSecret := secret("FEISHU_APP_SECRET")
+		if len(key) < 32 || appSecret == "" {
+			return errors.New("须配置 WORKBENCH_SESSION_KEY（至少 32 字符）和 FEISHU_APP_SECRET")
+		}
+		var callback string
+		if publicURL != "" {
+			callback = publicURL + "/oauth/callback"
+		}
+		client, e = feishu.New(feishu.Config{AppID: c.Feishu.AppID, AppSecret: appSecret, TenantKey: c.Tenant, BotOpenID: c.Feishu.BotOpenID, RedirectURI: callback})
+		if e != nil {
+			return e
+		}
+		membership = func(ctx context.Context, chat, actor string) (bool, error) {
+			if strings.HasPrefix(actor, "telegram:") {
+				return false, nil
+			}
+			return client.IsChatMember(ctx, chat, actor)
+		}
 	}
 	queries, e := c.workbenchQueries(key)
 	if e != nil {
 		return e
 	}
-	service, e := core.Open(c.Database, c.coreProjects(), client.IsChatMember)
+	service, e := core.Open(c.Database, c.coreProjects(), membership)
 	if e != nil {
 		return e
 	}
@@ -235,6 +253,13 @@ func run(ctx context.Context) error {
 			}
 			return client.RunDurable(ctx, handlers, durable, policy)
 		}
+	}
+	if c.Telegram.EnableBot {
+		tg, err := telegram.New(secret("TELEGRAM_BOT_TOKEN"), service)
+		if err != nil {
+			return err
+		}
+		return serveComponents(ctx, server, runBot, tg.Run)
 	}
 	return serveComponents(ctx, server, runBot)
 }
