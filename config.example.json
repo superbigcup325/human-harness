@@ -1,5 +1,6 @@
 {
   "web": {"enabled": false},
+  "telegram": {"enable_bot": false},
   "listen": ":8080",
   "database": "/data/workbench.db",
   "public_url": "https://workbench.example.invalid",

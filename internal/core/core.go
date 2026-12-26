@@ -48,6 +48,7 @@ type Fields struct {
 type Source struct {
 	Platform, ChatID, MessageID string
 	DiscussionID                string `json:",omitempty"`
+	AppendTo                    int64  `json:",omitempty"`
 }
 type Draft struct {
 	ID, ProjectID, Owner string

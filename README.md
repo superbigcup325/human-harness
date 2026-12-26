@@ -4,6 +4,8 @@ English · [简体中文](README.zh-CN.md)
 
 A Feishu bot that turns project discussions into tickets people can review and track. Run the bot on its own, enable the built-in web workbench if you need one, or connect the workbenches your teams already use.
 
+[Telegram private chats](docs/telegram.md) also support local ticket commands and confirmation buttons. Run Telegram alone or alongside Feishu.
+
 ## See it in action
 
 **In a project group**, select the bot using Feishu's mention picker:

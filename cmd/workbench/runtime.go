@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,24 +17,34 @@ func (c Config) enabledWebURL() string {
 	return strings.TrimRight(c.PublicURL, "/")
 }
 
-func serveComponents(ctx context.Context, web *http.Server, runBot func(context.Context) error) error {
-	if web == nil && runBot == nil {
+func serveComponents(ctx context.Context, web *http.Server, bots ...func(context.Context) error) error {
+	var workers sync.WaitGroup
+	count := 0
+	for _, bot := range bots {
+		if bot != nil {
+			count++
+		}
+	}
+	if web == nil && count == 0 {
 		return errors.New("no runtime component enabled")
 	}
 	life, stop := context.WithCancel(ctx)
 	defer stop()
-	results := make(chan error, 2)
+	results := make(chan error, count+1)
 	if web != nil {
 		go func() {
 			slog.Info("http_listening", "address", web.Addr)
 			results <- web.ListenAndServe()
 		}()
 	}
-	var botDone chan struct{}
-	if runBot != nil {
-		botDone = make(chan struct{})
-		go func() { defer close(botDone); results <- runBot(life) }()
+	botDone := make(chan struct{})
+	for _, runBot := range bots {
+		if runBot != nil {
+			workers.Add(1)
+			go func() { defer workers.Done(); results <- runBot(life) }()
+		}
 	}
+	go func() { workers.Wait(); close(botDone) }()
 	var result error
 	select {
 	case <-ctx.Done():
@@ -52,11 +63,11 @@ func serveComponents(ctx context.Context, web *http.Server, runBot func(context.
 			result = errors.Join(result, err)
 		}
 	}
-	if botDone != nil {
+	if count > 0 {
 		select {
 		case <-botDone:
 		case <-time.After(3 * time.Second):
-			slog.Warn("feishu_worker_shutdown_timeout")
+			slog.Warn("bot_worker_shutdown_timeout")
 		}
 	}
 	return result
