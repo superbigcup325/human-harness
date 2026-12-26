@@ -396,6 +396,9 @@ func (c *Client) IsChatMember(ctx context.Context, chatID, openID string) (bool,
 }
 
 func textContent(msgType, content string) (string, bool) {
+	if msgType == "post" {
+		return readPost(content)
+	}
 	if msgType != "text" {
 		return "", false
 	}

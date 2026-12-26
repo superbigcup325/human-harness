@@ -1,10 +1,13 @@
 package intake
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
-	"team-workbench-bot/internal/feishu"
 	"testing"
+
+	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/richtext"
 )
 
 func TestHelpRespectsChannelAndNeverCallsModel(t *testing.T) {
@@ -59,5 +62,31 @@ func TestHelpRespectsChannelAndNeverCallsModel(t *testing.T) {
 		if err := s.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("help changed %s: %v %d", table, err, n)
 		}
+	}
+}
+
+type richMessenger struct {
+	messenger
+	chat  string
+	reply richtext.Message
+}
+
+func (im *richMessenger) SendRich(_ context.Context, chat string, m richtext.Message) error {
+	im.chat, im.reply = chat, m
+	return nil
+}
+
+func TestHelpUsesRichTransportWhenAvailable(t *testing.T) {
+	allow := true
+	b, _ := replayFixture(t, filepath.Join(t.TempDir(), "rich.db"), &replayIM{}, &predict{}, &allow)
+	im := &richMessenger{}
+	b.IM = im
+	msg := sourceMessage()
+	msg.Text = "/help"
+	if err := b.Message(t.Context(), msg); err != nil {
+		t.Fatal(err)
+	}
+	if im.chat != msg.ChatID || len(im.messages) != 0 || len(im.reply) == 0 || !im.reply[0][0].Bold || !strings.Contains(im.reply.String(), "@Bot /ticket") {
+		t.Fatalf("unexpected reply: %+v", im)
 	}
 }

@@ -217,6 +217,11 @@ func TestOfficialDispatcherNormalizesAndIgnoresUntrustedOrigins(t *testing.T) {
 		msgs[0].RootID != "om_root" || msgs[0].OccurredAt.UnixMilli() != 1780123456789 || !reflect.DeepEqual(msgs[0].MentionOpenIDs, []string{"ou_bot"}) {
 		t.Fatalf("messages: %#v", msgs)
 	}
+	postBody := strings.NewReplacer(`"message_type":"text"`, `"message_type":"post"`, `{\"text\":\"@_user_1 修复导出 @_user_10\"}`, `{\"content\":[[{\"tag\":\"at\",\"user_id\":\"@_user_1\"},{\"tag\":\"text\",\"text\":\" /help\",\"style\":[\"bold\"]}]]}`).Replace(msgBody)
+	dispatch("im.message.receive_v1", "local", postBody)
+	if len(msgs) != 2 || msgs[1].Text != "/help" || !reflect.DeepEqual(msgs[1].MentionOpenIDs, []string{"ou_bot"}) {
+		t.Fatal(msgs)
+	}
 	reactionBody := `{"message_id":"om_source","operator_type":"user","user_id":{"open_id":"ou_reactor"},"reaction_type":{"emoji_type":"THUMBSUP"}}`
 	dispatch("im.message.reaction.created_v1", "local", reactionBody)
 	if len(reactions) != 1 || reactions[0].OperatorOpenID != "ou_reactor" || reactions[0].ChatID != "" || reactions[0].Emoji != "THUMBSUP" {

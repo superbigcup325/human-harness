@@ -9,6 +9,7 @@ import (
 
 	"team-workbench-bot/internal/agenttools"
 	"team-workbench-bot/internal/core"
+	"team-workbench-bot/internal/richtext"
 )
 
 const help = `私聊工单助手
@@ -19,6 +20,14 @@ const help = `私聊工单助手
 截止日期也可填 YYYY-MM-DD。核对预览后点击按钮提交。`
 
 type card = agenttools.TelegramCard
+
+func helpCard(actor string) card {
+	text := help
+	if actor != "" {
+		text += "\n你的成员 ID：" + actor
+	}
+	return agenttools.TelegramMessage(richtext.Help(text))
+}
 
 func plain(text string) card { return card{Text: text} }
 func private(m message, u user) bool {
@@ -80,7 +89,7 @@ func (b *Bot) command(ctx context.Context, actor string, m message) card {
 	project, body := split(args)
 	switch cmd {
 	case "/start", "/help":
-		return plain(help + "\n你的成员 ID：" + actor)
+		return helpCard(actor)
 	case "/projects":
 		ids := []string{}
 		for _, p := range b.service.Visible(ctx, actor) {
@@ -109,11 +118,11 @@ func (b *Bot) command(ctx context.Context, actor string, m message) card {
 		if len(tickets) == 0 {
 			return plain("该项目暂无工单。")
 		}
-		return plain(strings.Join(lines, "\n"))
+		return agenttools.TelegramMessage(richtext.Headed(strings.Join(lines, "\n")))
 	case "/new", "/append":
 		return b.preview(ctx, actor, m.ID, project, body, cmd == "/append")
 	default:
-		return plain(help)
+		return helpCard("")
 	}
 }
 
@@ -124,7 +133,7 @@ func (b *Bot) preview(ctx context.Context, actor string, messageID int64, projec
 		raw, rest := split(body)
 		target, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || target <= 0 {
-			return plain(help)
+			return helpCard("")
 		}
 		t, _, err := b.service.Get(ctx, actor, target)
 		if err != nil || t.ProjectID != project || t.Status == "done" {
@@ -138,7 +147,7 @@ func (b *Bot) preview(ctx context.Context, actor string, messageID int64, projec
 	if appendMode && len(parts) == 3 {
 		parts = []string{parts[0], parts[1], "P2", "不限", parts[2]}
 	} else if appendMode || len(parts) != 5 {
-		return plain(help)
+		return helpCard("")
 	}
 	f := core.Fields{Title: parts[0], Description: parts[1], Priority: parts[2], Due: parts[3], Acceptance: parts[4]}.Normal()
 	if missing := f.Missing(); len(missing) > 0 {

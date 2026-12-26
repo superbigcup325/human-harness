@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"team-workbench-bot/internal/richtext"
 )
 
 type Platform string
@@ -58,7 +60,32 @@ type FeishuButton struct {
 	Value map[string]string `json:"value"`
 }
 
+type TelegramEntity struct {
+	Type   string `json:"type"`
+	Offset int    `json:"offset"`
+	Length int    `json:"length"`
+}
+
+func TelegramMessage(m richtext.Message) TelegramCard {
+	card := TelegramCard{Text: m.String()}
+	offset := 0
+	for i, line := range m {
+		if i > 0 {
+			offset++
+		}
+		for _, span := range line {
+			length := units(span.Text)
+			if span.Bold && length > 0 {
+				card.Entities = append(card.Entities, TelegramEntity{Type: "bold", Offset: offset, Length: length})
+			}
+			offset += length
+		}
+	}
+	return card
+}
+
 type TelegramCard struct {
+	Entities    []TelegramEntity        `json:"entities,omitempty"`
 	Text        string                  `json:"text"`
 	ReplyMarkup *TelegramKeyboardMarkup `json:"reply_markup,omitempty"`
 	// parse_mode is deliberately omitted. No user-controlled markup is parsed.
@@ -156,7 +183,8 @@ func Render(platform Platform, p Preview, actions []Action) (Rendered, error) {
 			})
 		}
 	case Telegram:
-		out.Telegram = &TelegramCard{Text: message}
+		card := TelegramMessage(richtext.Headed(message))
+		out.Telegram = &card
 		if len(buttons) != 0 {
 			out.Telegram.ReplyMarkup = &TelegramKeyboardMarkup{}
 			for _, b := range buttons {

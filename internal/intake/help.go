@@ -3,7 +3,9 @@ package intake
 import (
 	"context"
 	"strings"
+
 	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/richtext"
 )
 
 // helpCommand is a deterministic, read-only route with the same access checks
@@ -16,7 +18,7 @@ func (b *Bot) helpCommand(ctx context.Context, m feishu.Message, forced bool) (b
 	if forced {
 		return true, nil
 	}
-	send := func(s string) (bool, error) { return true, b.IM.SendText(ctx, m.ChatID, s) }
+	send := func(s string) (bool, error) { return true, b.sendRich(ctx, m.ChatID, richtext.Help(s)) }
 	switch m.ChatType {
 	case "group":
 		p, ok := b.Core.ProjectForChat(m.ChatID)
@@ -55,4 +57,13 @@ func (b *Bot) helpCommand(ctx context.Context, m feishu.Message, forced bool) (b
 	default:
 		return true, nil
 	}
+}
+
+func (b *Bot) sendRich(ctx context.Context, chat string, message richtext.Message) error {
+	if sender, ok := b.IM.(interface {
+		SendRich(context.Context, string, richtext.Message) error
+	}); ok {
+		return sender.SendRich(ctx, chat, message)
+	}
+	return b.IM.SendText(ctx, chat, message.String())
 }

@@ -72,11 +72,18 @@ func TestPrivateTickets(t *testing.T) {
 	if len(replies) != 0 || send(2, "/projects").Text != "demo" {
 		t.Fatal("chat isolation")
 	}
+	deliver(`{"message":{"message_id":22,"from":{"id":7},"chat":{"type":"private","id":7},"text":"/help","entities":[{"type":"italic","offset":0,"length":5}]}}`)
+	if len(replies) != 1 {
+		t.Fatal("missing help")
+	}
+	if h := <-replies; len(h.Entities) != 5 || h.Entities[1].Type != "bold" || h.Entities[1].Length != 9 {
+		t.Fatal(h)
+	}
 	if send(3, "/new other title | desc | P1 | 不限 | test").ReplyMarkup != nil {
 		t.Fatal("unauthorized draft")
 	}
 	draft := send(4, "/new demo title | desc | P1 | 不限 | test")
-	if draft.ReplyMarkup == nil {
+	if len(draft.Entities) != 1 || draft.Entities[0].Type != "bold" || draft.ReplyMarkup == nil {
 		t.Fatal(draft.Text)
 	}
 	ref := draft.ReplyMarkup.InlineKeyboard[0][0].CallbackData
