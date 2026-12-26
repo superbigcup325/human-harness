@@ -34,9 +34,8 @@ func readPost(content string) (string, bool) {
 	var post struct {
 		Title   string `json:"title"`
 		Content [][]struct {
-			Tag    string `json:"tag"`
-			Text   string `json:"text"`
-			UserID string `json:"user_id"`
+			Tag  string `json:"tag"`
+			Text string `json:"text"`
 		} `json:"content"`
 	}
 	if json.Unmarshal([]byte(content), &post) != nil || post.Content == nil {
@@ -50,14 +49,8 @@ func readPost(content string) (string, bool) {
 			switch node.Tag {
 			case "text", "a", "code_block":
 				out.WriteString(node.Text)
-			case "at":
-				if mentionPattern.FindString(node.UserID) == node.UserID && node.UserID != "" {
-					out.WriteString(node.UserID)
-				} else {
-					out.WriteByte(' ')
-				}
 			default:
-				// Do not join command fragments across an unsupported element.
+				// Mentions and attachments separate words. The event carries mention metadata.
 				out.WriteByte(' ')
 			}
 		}

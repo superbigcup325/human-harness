@@ -12,6 +12,8 @@ import (
 
 func TestPostBody(t *testing.T) {
 	for raw, want := range map[string]string{
+		`{"content":[[{"tag":"at","user_id":"@_user_1"},{"tag":"text","text":"2027年发布"}]]}`:                                                                "2027年发布",
+		`{"content":[[{"tag":"text","text":"/he"},{"tag":"at","user_id":"@_user_1"},{"tag":"text","text":"lp"}]]}`:                                         "/he lp",
 		`{"title":"标题","content":[[{"tag":"text","text":"一","style":["bold"]},{"tag":"a","text":"二","href":"hidden"}],[{"tag":"code_block","text":"三"}]]}`: "标题\n一二\n三",
 		`{"content":[[{"tag":"text","text":"/he"},{"tag":"img","image_key":"hidden"},{"tag":"text","text":"lp"}]]}`:                                        "/he lp",
 		`{"content":[[{"tag":"img","image_key":"hidden"}]]}`:                                                                                               "",
