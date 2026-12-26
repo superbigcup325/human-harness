@@ -10,12 +10,14 @@ import (
 
 	"team-workbench-bot/internal/core"
 	"team-workbench-bot/internal/intake"
+	"team-workbench-bot/internal/memory"
 	"team-workbench-bot/internal/workbenchapi"
 )
 
 // The domain only receives core.Project: credential lookup, remote IDs and HTTP
 // routing belong to deployment, never to a ticket, model, or Feishu payload.
 type projectConfig struct {
+	Memory memory.Policy `json:"memory"`
 	core.Project
 	Description string `json:"description,omitempty"`
 	ProviderID  string `json:"workbench_provider_id,omitempty"`
@@ -133,4 +135,12 @@ func (c Config) workbenchQueries(sessionKey string) (*intake.WorkbenchQueries, e
 		return nil, errors.New("workbench_providers requires at least one bound project")
 	}
 	return intake.NewRoutedWorkbench(c.Feishu.AppID, sessionKey, bindings)
+}
+
+func (c Config) openMemory(service *core.Service) (*memory.Service, error) {
+	policies := map[string]memory.Policy{}
+	for _, p := range c.Projects {
+		policies[p.ID] = p.Memory
+	}
+	return memory.New(service, c.Memory, policies)
 }

@@ -1,0 +1,223 @@
+// Package memory stores user-confirmed facts separately from discussion summaries.
+package memory
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"team-workbench-bot/internal/core"
+)
+
+type Config struct {
+	Enabled  bool              `json:"enabled"`
+	Defaults map[string]string `json:"defaults"`
+}
+type Policy struct {
+	Enabled   bool              `json:"enabled"`
+	Overrides map[string]string `json:"overrides"`
+}
+
+// Request is constructed from authenticated transport fields, never by a model.
+type Request struct {
+	Tenant, Actor, Project, Chat, Message string
+	Direct                                bool
+}
+type Service struct {
+	db       *core.Service
+	cfg      Config
+	projects map[string]Policy
+	pending  previews
+}
+
+var actions = map[string]string{"group.lookup": "read", "direct.lookup": "read", "group.record": "preview"}
+
+func check(settings map[string]string) error {
+	for scene, value := range settings {
+		if actions[scene] == "" || value != "off" && value != actions[scene] {
+			return fmt.Errorf("invalid memory action for %q", scene)
+		}
+	}
+	return nil
+}
+func New(db *core.Service, c Config, projects map[string]Policy) (*Service, error) {
+	if err := check(c.Defaults); err != nil {
+		return nil, err
+	}
+	for id, p := range projects {
+		if _, ok := db.Project(id); !ok {
+			return nil, fmt.Errorf("unknown memory project %q", id)
+		}
+		if err := check(p.Overrides); err != nil {
+			return nil, err
+		}
+	}
+	if !c.Enabled {
+		return nil, nil
+	}
+	if _, err := db.DB.Exec(schema); err != nil {
+		return nil, err
+	}
+	return &Service{db: db, cfg: c, projects: projects}, nil
+}
+func (s *Service) Enabled(project, scene string) bool {
+	if s == nil || !s.projects[project].Enabled {
+		return false
+	}
+	v := s.projects[project].Overrides[scene]
+	if v == "" {
+		v = s.cfg.Defaults[scene]
+	}
+	if v == "" {
+		return scene == "group.lookup" || scene == "direct.lookup" || scene == "group.record"
+	}
+	return v != "off"
+}
+
+const unavailable = "没有可用的记忆或无权访问。"
+
+func (s *Service) role(ctx context.Context, r Request) string {
+	if s == nil || !s.projects[r.Project].Enabled || r.Tenant == "" || r.Chat == "" {
+		return ""
+	}
+	if !r.Direct {
+		p, ok := s.db.ProjectForChat(r.Chat)
+		if !ok || p.ID != r.Project {
+			return ""
+		}
+	}
+	role, err := s.db.Role(ctx, r.Project, r.Actor)
+	if err != nil {
+		return ""
+	}
+	return role
+}
+func (s *Service) Execute(ctx context.Context, r Request, command string) (string, error) {
+	role := s.role(ctx, r)
+	if role == "" {
+		return unavailable, nil
+	}
+	verb, arg := split(command)
+	switch verb {
+	case "find", "list", "show":
+		scene := "group.lookup"
+		if r.Direct {
+			scene = "direct.lookup"
+		}
+		if !s.Enabled(r.Project, scene) {
+			return unavailable, nil
+		}
+		out, err := s.read(ctx, r, verb, arg)
+		if s.role(ctx, r) == "" {
+			return unavailable, nil
+		}
+		return out, err
+	case "add", "confirm", "edit", "delete":
+		if role != "lead" || r.Direct || !s.Enabled(r.Project, "group.record") || r.Message == "" {
+			return "请由项目负责人在绑定群内确认记录。", nil
+		}
+		if verb == "confirm" {
+			return s.commit(ctx, r, arg)
+		}
+		if verb != "add" {
+			return s.revise(ctx, r, verb, arg)
+		}
+		kind, body := split(arg)
+		if !valid(kind, body) {
+			return usage, nil
+		}
+		return s.preview(r, change{Kind: kind, Body: body, Audience: []string{scope(r)}}), nil
+	}
+	return usage, nil
+}
+func split(text string) (string, string) {
+	a, b, _ := strings.Cut(strings.TrimSpace(text), " ")
+	return a, strings.TrimSpace(b)
+}
+func scope(r Request) string {
+	chat := r.Chat
+	if r.Direct {
+		chat = ""
+	}
+	data, _ := json.Marshal([]string{r.Project, chat})
+	return string(data)
+}
+
+const usage = "用法：/memory find 关键词、list 类型、show 编号、add decision|knowledge|open 正文、edit 编号 新正文、delete 编号"
+
+func valid(kind, body string) bool {
+	return (kind == "decision" || kind == "knowledge" || kind == "open") && len([]rune(body)) > 0 && len([]rune(body)) <= 500
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS memory_entries(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL,
+ kind TEXT NOT NULL, audience TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS memory_versions(
+ entry INTEGER REFERENCES memory_entries(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, body TEXT NOT NULL, source TEXT NOT NULL, actor TEXT NOT NULL,
+ recorded TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(entry,revision));
+CREATE INDEX IF NOT EXISTS memory_tenant ON memory_entries(tenant,kind);
+`
+const current = ` FROM memory_entries e JOIN memory_versions v ON e.id=v.entry AND e.revision=v.revision
+ WHERE e.tenant=? AND EXISTS(SELECT 1 FROM json_each(e.audience) WHERE value=?)`
+
+func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string, error) {
+	q := "SELECT e.id,e.revision,e.kind,v.body,CASE WHEN e.origin=? AND e.owner=? THEN v.source ELSE v.recorded END" + current
+	args := []any{r.Chat, r.Project, r.Tenant, scope(r)}
+	if arg == "" {
+		return usage, nil
+	}
+	switch verb {
+	case "find":
+		q += " AND e.kind IN ('decision','knowledge') AND instr(lower(v.body),lower(?))>0"
+	case "show":
+		q += " AND e.id=?"
+	case "list":
+		q += " AND e.kind=?"
+	}
+	args = append(args, arg)
+	rows, err := s.db.DB.QueryContext(ctx, q+" ORDER BY e.kind,e.id DESC LIMIT 11", args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var id, rev int
+		var kind, body, ref string
+		if err = rows.Scan(&id, &rev, &kind, &body, &ref); err != nil {
+			return "", err
+		}
+		if len(lines) == 10 {
+			lines = append(lines, "还有更多结果，请缩小查询范围。")
+			break
+		}
+		lines = append(lines, fmt.Sprintf("#%d v%d · %s · 来源 %s\n%s", id, rev, kind, ref, body))
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if len(lines) == 0 {
+		return unavailable, nil
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func (s *Service) revise(ctx context.Context, r Request, verb, arg string) (string, error) {
+	id, body := split(arg)
+	c := change{Delete: verb == "delete", Body: body}
+	err := s.db.DB.QueryRowContext(ctx, "SELECT e.id,e.revision,e.kind,v.body"+current+" AND e.owner=? AND e.origin=? AND e.id=?", r.Tenant, scope(r), r.Project, r.Chat, id).Scan(&c.ID, &c.Revision, &c.Kind, &c.Before)
+	if err == sql.ErrNoRows {
+		return unavailable, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if c.Delete && body != "" || !c.Delete && !valid(c.Kind, body) {
+		return usage, nil
+	}
+	return s.preview(r, c), nil
+}

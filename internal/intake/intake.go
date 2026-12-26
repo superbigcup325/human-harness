@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"team-workbench-bot/internal/core"
 	"team-workbench-bot/internal/feishu"
+	"team-workbench-bot/internal/memory"
 	"team-workbench-bot/internal/model"
 )
 
@@ -19,6 +21,8 @@ type Messenger interface {
 	GetMessage(context.Context, string) (feishu.Message, error)
 }
 type Bot struct {
+	Memory                                   *memory.Service
+	MemoryRedact                             []*regexp.Regexp
 	Core                                     core.Workbench
 	IM                                       Messenger
 	Model                                    model.Adapter
@@ -63,6 +67,9 @@ func (b *Bot) Message(ctx context.Context, m feishu.Message) error {
 func (b *Bot) message(ctx context.Context, m feishu.Message, forced bool) error {
 	if !b.trusted(m.TenantKey, m.SenderOpenID) || m.EventID == "" || m.MessageID == "" || m.ChatID == "" || m.Text == "" {
 		return nil
+	}
+	if handled, err := b.memoryCommand(ctx, m); handled {
+		return err
 	}
 	if handled, err := b.discussionCommand(ctx, m, forced); handled {
 		return err

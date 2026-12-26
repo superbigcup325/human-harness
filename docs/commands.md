@@ -30,3 +30,14 @@ To turn a discussion into a ticket, select an action on the summary card, comple
 These [read-only workbench queries](workbench-v1.md) are DM-only. Use the local project ID and follow the bot's continuation command for the next page. If your deployment still uses the single `workbench_provider` setting, use `/projects [CURSOR]` or `/work [CURSOR]` as before.
 
 For test setup or operational commands, see [test bot pairing](feishu-pair.md) and [discussion intake and recovery](feishu-discussion-inbox.md).
+
+## Project memory (Feishu, opt-in)
+
+Set `memory.enabled` to true at both the top level and on each participating project, then restart. In the bound group, mention the bot and use these commands.
+
+- A project lead can propose `/memory add decision Only query the bound workbench`. Other types are `knowledge` and `open` (unresolved). Keep the text within 500 characters. Only submit material suitable for the entire group.
+- The same lead must mention the bot with the exact `/memory confirm TOKEN` in that group within five minutes. Restarting invalidates pending previews. Summaries never count as confirmation.
+- Use `/memory find workbench` or `查记忆 workbench` for literal matches on current decisions and knowledge. Use `/memory list open` for unresolved questions and `/memory show 1` for the current version and source message ID.
+- Leads can preview `/memory edit 1 Replacement text` or `/memory delete 1` and confirm separately. Versions remain in SQLite until deletion. Deletion removes all versions from memory, but cannot recall chat messages or backups.
+
+Group entries stay in the original project and chat. Direct messages are read-only and require a project ID after `/memory`. The global `memory.defaults` and project `memory.overrides` maps accept `group.lookup` and `direct.lookup` (read), and `group.record` (preview). Use `off` to disable an action. Project settings take precedence. Lookup never calls an external model.
