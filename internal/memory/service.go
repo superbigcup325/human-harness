@@ -105,7 +105,7 @@ func (s *Service) Execute(ctx context.Context, r Request, command string) (strin
 	}
 	verb, arg := split(command)
 	switch verb {
-	case "data", "items", "find", "list", "show":
+	case "data", "items", "find", "list", "show", "history":
 		scene := "group.lookup"
 		if r.Direct {
 			scene = "direct.lookup"
@@ -159,7 +159,7 @@ func scope(r Request) string {
 const bodyLimit = 500
 const pageSize = 10
 
-const usage = "用法：/memory find 关键词、list 类型、show 编号、add decision|knowledge|open|item|data 正文、edit 编号 新正文、delete 编号"
+const usage = "用法：/memory find 关键词、list 类型、show 编号、history 编号 [早于版本号]、add decision|knowledge|open|item|data 正文、edit 编号 新正文、delete 编号"
 
 func valid(kind, body string) bool {
 	if body == "" || len([]rune(body)) > bodyLimit {
@@ -200,6 +200,9 @@ const current = ` FROM memory_entries e JOIN memory_versions v ON e.id=v.entry A
  AND EXISTS(SELECT 1 FROM json_each(e.audience) WHERE value=?)`
 
 func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string, error) {
+	if verb == "history" {
+		return s.history(ctx, r, arg)
+	}
 	if verb == "data" {
 		return s.data(ctx, r, arg)
 	}

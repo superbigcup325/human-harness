@@ -38,6 +38,7 @@
 - 项目负责人用 `/memory add decision 仅查询绑定的工作台` 提议记录。还支持 `knowledge`（知识）和 `open`（待定问题）。正文限 500 字，只提交适合全群查看的内容。
 - 同一负责人须在五分钟内在原群 @Bot 并发送预览中的 `/memory confirm TOKEN`。重启后预览失效。讨论摘要不会自动成为决定。
 - 用 `/memory find 工作台` 或 `查记忆 工作台` 按字面匹配现行决定和知识。用 `/memory list open` 列待定问题，`/memory show 1` 查看当前版本和来源消息编号。
+- 用 `/memory history 1` 从新到旧查看版本、UTC 时间、来源和过期标记，每页最多十版。按提示翻页，例如 `/memory history 1 4` 查看 v4 之前的版本。可见范围和来源展示规则与 `show` 相同。
 - 负责人用 `/memory edit 1 新正文` 或 `/memory delete 1` 预览后另行确认。版本保存在 SQLite 中，删除时移除该条全部版本，无法撤回聊天消息或备份。
 
 群记录仅在原项目原群可见。私聊只读，在 `/memory` 后加项目 ID。全局 `memory.defaults` 和项目 `memory.overrides` 支持 `group.lookup`、`direct.lookup`（read）及 `group.record`（preview）。设为 `off` 关闭该动作，项目设置优先。查询不调用外部模型。

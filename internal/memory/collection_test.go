@@ -24,6 +24,10 @@ func TestSharedAudience(t *testing.T) {
 	if got := ask(t, s, direct, "show 1"); !strings.Contains(got, "version tags") || strings.Contains(got, "m1") {
 		t.Fatal(got)
 	}
+	confirm(t, s, r, "edit 1 updated")
+	if got := ask(t, s, direct, "history 1"); !strings.Contains(got, "version tags") || !strings.Contains(got, "共享 mobile") || strings.Contains(got, "m1") {
+		t.Fatal(got)
+	}
 	c.Collections[0].Bindings[1].Group = true
 	s = open()
 	if got := ask(t, s, group, "show 1"); got != unavailable {
@@ -33,8 +37,14 @@ func TestSharedAudience(t *testing.T) {
 	if got := ask(t, s, group, "show 2"); !strings.Contains(got, "shared") {
 		t.Fatal(got)
 	}
+	if got := ask(t, s, group, "history 1"); got != unavailable {
+		t.Fatal(got)
+	}
 	c.Collections = nil
 	s = open()
+	if got := ask(t, s, direct, "history 1"); got != unavailable {
+		t.Fatal(got)
+	}
 	if got := ask(t, s, direct, "show 1"); got != unavailable {
 		t.Fatal(got)
 	}
