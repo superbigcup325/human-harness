@@ -37,3 +37,22 @@ func TestExpiry(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOpenQuestionPages(t *testing.T) {
+	s, _, r := fixture(t)
+	confirm(t, s, r, "add open oldest")
+	for range pageSize {
+		confirm(t, s, r, "add open newer")
+	}
+	got := ask(t, s, r, "list open")
+	if strings.Contains(got, "oldest") || !strings.Contains(got, "/memory list open 2") {
+		t.Fatal(got)
+	}
+	confirm(t, s, r, "add open latest")
+	if got := ask(t, s, r, "list open 2"); !strings.Contains(got, "oldest") || strings.Contains(got, "newer") {
+		t.Fatal(got)
+	}
+	if got := ask(t, s, r, "list open -1"); got != usage {
+		t.Fatal(got)
+	}
+}

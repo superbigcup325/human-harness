@@ -39,11 +39,7 @@ func (s *Service) history(ctx context.Context, r Request, arg string) (string, e
 	var last int64
 	for rows.Next() {
 		if len(lines) == pageSize {
-			prefix := "/memory "
-			if r.Direct {
-				prefix += r.Project + " "
-			}
-			lines = append(lines, fmt.Sprintf("更早版本：%shistory %d %d", prefix, id, last))
+			lines = append(lines, fmt.Sprintf("更早版本：%shistory %d %d", r.commandPrefix(), id, last))
 			break
 		}
 		var rev, latest int64

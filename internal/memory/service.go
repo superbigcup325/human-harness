@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"team-workbench-bot/internal/core"
@@ -146,6 +147,13 @@ func split(text string) (string, string) {
 	a, b, _ := strings.Cut(strings.TrimSpace(text), " ")
 	return a, strings.TrimSpace(b)
 }
+func (r Request) commandPrefix() string {
+	if r.Direct {
+		return "/memory " + r.Project + " "
+	}
+	return "/memory "
+}
+
 func scope(r Request) string {
 	chat := r.Chat
 	if r.Direct {
@@ -159,7 +167,7 @@ func scope(r Request) string {
 const bodyLimit = 500
 const pageSize = 10
 
-const usage = "用法：/memory find 关键词、list 类型、show 编号、history 编号 [早于版本号]、add decision|knowledge|open|item|data 正文、edit 编号 新正文、resolve 编号 决策正文、delete 编号"
+const usage = "用法：/memory find 关键词、list 类型 [早于编号]、show 编号、history 编号 [早于版本号]、add decision|knowledge|open|item|data 正文、edit 编号 新正文、resolve 编号 决策正文、delete 编号"
 
 func valid(kind, body string) bool {
 	if body == "" || len([]rune(body)) > bodyLimit {
@@ -231,6 +239,16 @@ func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string
 	case "show":
 		q += " AND e.id=?"
 	case "list":
+		kind, cursor := split(arg)
+		arg = kind
+		if cursor != "" {
+			before, err := strconv.ParseInt(cursor, 10, 64)
+			if err != nil || before <= 0 {
+				return usage, nil
+			}
+			q += " AND e.id<?"
+			args = append(args, before)
+		}
 		q += " AND e.kind=?"
 	}
 	args = append(args, arg)
@@ -240,16 +258,22 @@ func (s *Service) read(ctx context.Context, r Request, verb, arg string) (string
 	}
 	defer rows.Close()
 	var lines []string
+	var last int64
 	for rows.Next() {
-		var id, rev int
+		var id, rev int64
 		var kind, body, ref string
 		if err = rows.Scan(&id, &rev, &kind, &body, &ref); err != nil {
 			return "", err
 		}
 		if len(lines) == pageSize {
-			lines = append(lines, "还有更多结果，请缩小查询范围。")
+			if verb == "list" {
+				lines = append(lines, fmt.Sprintf("下一页：%slist %s %d", r.commandPrefix(), arg, last))
+			} else {
+				lines = append(lines, "还有更多结果，请缩小查询范围。")
+			}
 			break
 		}
+		last = id
 		lines = append(lines, fmt.Sprintf("#%d v%d · %s · 来源 %s\n%s", id, rev, kind, ref, body))
 		if verb == "reference" {
 			break
