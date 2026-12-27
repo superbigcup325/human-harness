@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"strings"
+	"unicode"
 
 	"team-workbench-bot/internal/feishu"
 	"team-workbench-bot/internal/memory"
@@ -10,11 +11,11 @@ import (
 )
 
 func (b *Bot) memoryCommand(ctx context.Context, m feishu.Message) (bool, error) {
-	if b.Memory == nil {
-		return false, nil
-	}
 	text := strings.TrimSpace(m.Text)
-	prefix, args, _ := strings.Cut(text, " ")
+	prefix, args := text, ""
+	if i := strings.IndexFunc(text, unicode.IsSpace); i >= 0 {
+		prefix, args = text[:i], strings.TrimSpace(text[i:])
+	}
 	// Only match an explicit question in a bound group. Replies may be draft edits.
 	if m.ChatType == "group" && m.ReplyToID == "" && m.RootID == "" && strings.HasPrefix(text, "之前") {
 		question := strings.TrimRight(strings.TrimPrefix(text, "之前"), "？?")
@@ -45,6 +46,9 @@ func (b *Bot) memoryCommand(ctx context.Context, m feishu.Message) (bool, error)
 		}
 	default:
 		return true, nil
+	}
+	if b.Memory == nil {
+		return true, b.IM.SendText(ctx, m.ChatID, "项目记忆未开启。")
 	}
 	if prefix == "查记忆" {
 		args = "find " + args

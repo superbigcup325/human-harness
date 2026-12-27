@@ -81,3 +81,24 @@ func TestMemoryScenes(t *testing.T) {
 		t.Fatal(im.cards)
 	}
 }
+
+func TestDisabledMemoryCommandsStayLocal(t *testing.T) {
+	db, err := core.Open(":memory:", []core.Project{{ID: "a", ChatID: "ga", Name: "A", Membership: "list", Leads: []string{"lead"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	model := &predict{}
+	im := &messenger{}
+	b := Bot{Core: db, IM: im, Model: model, Tenant: "t", OpenID: "bot"}
+	m := feishu.Message{TenantKey: "t", ChatType: "group", ChatID: "ga", MessageID: "m", EventID: "e", SenderOpenID: "lead", MentionOpenIDs: []string{"bot"}}
+	for _, text := range []string{"/memory add decision internal", "/memory\nfind internal", "查记忆 internal", "/memory\tfind internal"} {
+		m.Text = text
+		if err := b.Message(context.Background(), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if model.calls != 0 || len(im.messages) != 4 {
+		t.Fatalf("model calls %d, replies %v", model.calls, im.messages)
+	}
+}

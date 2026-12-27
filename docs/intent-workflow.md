@@ -32,3 +32,5 @@ There is one classifier and no per-channel model profile. The host's intent tool
 ### Optional memory routing
 
 [Project memory](commands.md#project-memory-feishu-opt-in) uses local commands and a narrow question pattern before intent classification. It sends no memory to the classifier. Summary hints require explicit confirmation to save anything. Draft references are display-only. Neither can change the provider, destination, or ticket confirmation rules.
+
+Explicit `/memory` and `查记忆` commands stay local even when memory is disabled. They never trigger ticket extraction.
