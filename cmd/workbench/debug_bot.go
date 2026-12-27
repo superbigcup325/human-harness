@@ -305,7 +305,11 @@ func debugBotCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	defer service.DB.Close()
-	bot := &intake.Bot{Core: service, IM: debugTransport{}, Model: debugModel{}, Queries: queries, Tenant: debugTenant, OpenID: debugBot}
+	memories, memErr := c.openMemory(service)
+	if memErr != nil {
+		return memErr
+	}
+	bot := &intake.Bot{Memory: memories, Core: service, IM: debugTransport{}, Model: debugModel{}, Queries: queries, Tenant: debugTenant, OpenID: debugBot}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err

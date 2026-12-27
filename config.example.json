@@ -1,4 +1,5 @@
 {
+  "memory": {"enabled": false},
   "web": {"enabled": false},
   "telegram": {"enable_bot": false},
   "listen": ":8080",
@@ -18,6 +19,7 @@
   },
   "projects": [{
     "id": "demo",
+    "memory": {"enabled": false},
     "name": "示例项目",
     "chat_id": "",
     "membership": "list",

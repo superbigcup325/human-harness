@@ -21,16 +21,18 @@ import (
 	"team-workbench-bot/internal/feishu"
 	"team-workbench-bot/internal/inbox"
 	"team-workbench-bot/internal/intake"
+	"team-workbench-bot/internal/memory"
 	"team-workbench-bot/internal/model"
 	"team-workbench-bot/internal/telegram"
 	"team-workbench-bot/internal/web"
 )
 
 type Config struct {
-	Listen    string `json:"listen"`
-	Database  string `json:"database"`
-	PublicURL string `json:"public_url"`
-	Tenant    string `json:"tenant"`
+	Memory    memory.Config `json:"memory"`
+	Listen    string        `json:"listen"`
+	Database  string        `json:"database"`
+	PublicURL string        `json:"public_url"`
+	Tenant    string        `json:"tenant"`
 	Web       struct {
 		Enabled bool `json:"enabled"`
 	} `json:"web"`
@@ -180,6 +182,10 @@ func run(ctx context.Context) error {
 		return e
 	}
 	defer service.DB.Close()
+	memories, memErr := c.openMemory(service)
+	if memErr != nil {
+		return memErr
+	}
 	var extractor model.Adapter
 	var redactPatterns []*regexp.Regexp
 	compileRedactions := func(patterns []string) ([]*regexp.Regexp, error) {
@@ -230,7 +236,7 @@ func run(ctx context.Context) error {
 	}
 	var runBot func(context.Context) error
 	if c.Feishu.EnableBot {
-		bot := &intake.Bot{Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: publicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
+		bot := &intake.Bot{Memory: memories, MemoryRedact: redactPatterns, Queries: queries, Core: service, IM: client, Model: extractor, Tenant: c.Tenant, OpenID: c.Feishu.BotOpenID, PublicURL: publicURL, ReactionEmoji: c.Feishu.ReactionEmoji}
 		if b := c.Feishu.DirectLab; b != nil {
 			bot.HelpPrivateProject = b.Project
 		}
