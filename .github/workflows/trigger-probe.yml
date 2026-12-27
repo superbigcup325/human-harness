@@ -1,0 +1,8 @@
+name: Trigger probe
+on: [push, pull_request]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Received $GITHUB_EVENT_NAME"
