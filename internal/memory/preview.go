@@ -12,7 +12,7 @@ import (
 type change struct {
 	Kind, Body, Before, Collection string
 	ID, Revision                   int64
-	Delete                         bool
+	Delete, Resolve                bool
 	Audience                       []string
 }
 type preview struct {
@@ -39,6 +39,9 @@ func (s *Service) preview(r Request, c change) string {
 	time.AfterFunc(lifetime, func() { p.Lock(); defer p.Unlock(); delete(p.items, token) })
 	if c.ID != 0 {
 		action := "修订为 " + c.Body
+		if c.Resolve {
+			action = "待定事项转为决策：" + c.Body
+		}
 		if c.Delete {
 			action = "删除全部版本"
 		}
@@ -78,6 +81,9 @@ func (s *Service) commit(ctx context.Context, r Request, token string) (string, 
 		}
 	} else {
 		q := "UPDATE memory_entries SET revision=revision+1"
+		if x.Resolve {
+			q = "UPDATE memory_entries SET revision=revision+1, kind='decision'"
+		}
 		if x.Delete {
 			q = "DELETE FROM memory_entries"
 		}
@@ -98,6 +104,11 @@ func (s *Service) commit(ctx context.Context, r Request, token string) (string, 
 		if _, err = tx.ExecContext(ctx, "INSERT INTO memory_versions(entry,revision,body,source,actor) VALUES(?,?,?,?,?)", id, x.Revision+1, x.Body, x.Message, r.Actor); err != nil {
 			return "", err
 		}
+		if x.Resolve {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO memory_resolutions(entry,revision) VALUES(?,?)", id, x.Revision+1); err != nil {
+				return "", err
+			}
+		}
 		if err = storeDetails(ctx, tx, id, x.change); err != nil {
 			return "", err
 		}
@@ -108,6 +119,9 @@ func (s *Service) commit(ctx context.Context, r Request, token string) (string, 
 	delete(p.items, token)
 	if x.Delete {
 		return fmt.Sprintf("已删除 #%d。", id), nil
+	}
+	if x.Resolve {
+		return fmt.Sprintf("已将 #%d 转为决策（v%d）。", id, x.Revision+1), nil
 	}
 	return fmt.Sprintf("已记录 #%d。", id), nil
 }

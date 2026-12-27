@@ -14,10 +14,11 @@ func (s *Service) history(ctx context.Context, r Request, arg string) (string, e
 		return usage, nil
 	}
 	q := `WITH visible AS (SELECT e.id,e.revision,e.kind,pub.collection` + current + ` AND e.id=?)
- SELECT v.revision,e.revision,e.kind,v.body,v.recorded,
+ SELECT v.revision,e.revision,CASE WHEN v.revision<resolution.revision THEN 'open' ELSE e.kind END,v.body,v.recorded,
  CASE WHEN e.collection IS NULL THEN v.source ELSE '共享 '||e.collection END,
  coalesce(x.last_day<date('now'),0)
  FROM visible e JOIN memory_versions v ON v.entry=e.id
+ LEFT JOIN memory_resolutions resolution ON resolution.entry=e.id
  LEFT JOIN memory_expiry x ON x.entry=v.entry AND x.revision=v.revision
  WHERE v.revision<=e.revision`
 	args := []any{r.Tenant, s.allowed(r), scope(r), id}

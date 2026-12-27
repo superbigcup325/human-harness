@@ -118,7 +118,7 @@ func (s *Service) Execute(ctx context.Context, r Request, command string) (strin
 			return unavailable, nil
 		}
 		return out, err
-	case "publish", "add", "confirm", "edit", "delete":
+	case "publish", "add", "confirm", "edit", "resolve", "delete":
 		if role != "lead" || r.Direct || !s.Enabled(r.Project, "group.record") || r.Message == "" {
 			return "请由项目负责人在绑定群内确认记录。", nil
 		}
@@ -159,7 +159,7 @@ func scope(r Request) string {
 const bodyLimit = 500
 const pageSize = 10
 
-const usage = "用法：/memory find 关键词、list 类型、show 编号、history 编号 [早于版本号]、add decision|knowledge|open|item|data 正文、edit 编号 新正文、delete 编号"
+const usage = "用法：/memory find 关键词、list 类型、show 编号、history 编号 [早于版本号]、add decision|knowledge|open|item|data 正文、edit 编号 新正文、resolve 编号 决策正文、delete 编号"
 
 func valid(kind, body string) bool {
 	if body == "" || len([]rune(body)) > bodyLimit {
@@ -189,6 +189,9 @@ CREATE TABLE IF NOT EXISTS memory_versions(
  entry INTEGER REFERENCES memory_entries(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL, body TEXT NOT NULL, source TEXT NOT NULL, actor TEXT NOT NULL,
  recorded TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(entry,revision));
+CREATE TABLE IF NOT EXISTS memory_resolutions(
+ entry INTEGER PRIMARY KEY, revision INTEGER NOT NULL,
+ FOREIGN KEY(entry,revision) REFERENCES memory_versions(entry,revision) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS memory_publications(
  entry INTEGER PRIMARY KEY REFERENCES memory_entries(id) ON DELETE CASCADE, collection TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS memory_tenant ON memory_entries(tenant,kind);
@@ -274,6 +277,13 @@ func (s *Service) revise(ctx context.Context, r Request, verb, arg string) (stri
 	}
 	if err = json.Unmarshal([]byte(audience), &c.Audience); err != nil {
 		return "", err
+	}
+	if verb == "resolve" {
+		if c.Kind != "open" {
+			return "只有待定事项可以转为决策。", nil
+		}
+		c.Resolve = true
+		c.Kind = "decision"
 	}
 	if c.Delete && body != "" || !c.Delete && !valid(c.Kind, body) {
 		return usage, nil
